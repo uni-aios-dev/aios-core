@@ -1,5 +1,22 @@
 # AIOS Development Log
 
+## Unreleased — voice assistant flexible settings (2026-12-01)
+
+### Added
+- `aios-voice/src/config.rs`: persistent `AssistantSettings` for the voice pipeline with `CaptureSettings`, `SttSettings`, `BehaviorSettings` and `PersonaSettings`; `SttEnginePreference::{Auto,Local,Cloud,Disabled}` and `ConfirmationMode::{Always,WhenPrivileged,Never}`; JSON persistence at `<AIOS_DATA_DIR>/voice_assistant.json` with validation, normalization and atomic save.
+- `aios-voice`: `VoicePipeline` became settings-aware (`with_parts`, `from_settings`, `update_settings`, `settings`, `capture_is_active`); capture config applies on next start, STT engine is rebuilt immediately, and updates are rejected while capture is active; disabled assistant rejects start/transcribe/text injection.
+- `aios-bridge`: authenticated `GET/PUT /api/v1/voice/settings`; DTOs `VoiceSettingsResponse` and `VoiceSettingsUpdateRequest`; runtime applies and persists settings through `VoiceRuntime`.
+- Voice behavior controls: confirmation policy (`always` / `when_privileged` / `never`, default `when_privileged`), optional `auto_approve_capabilities` for `when_privileged` mode (canonical `CAP_*` names or aliases, no bypass of WASM capability checks/audit), `save_workflows`, and `max_generation_attempts`.
+- STT settings: engine preference, language, optional local model dir, cloud URL/model/timeout/max audio bytes; STT API keys remain in `AIOS_STT_API_KEY` / `aios_core::secrets`, never in settings JSON.
+- Persona settings: `assistant_name` and `extra_system_prompt` appended after built-in EasyLang rules; code-only validation remains the safety boundary. `BorrowedLlmScriptLlm`/`LlmScriptLlm` gained `with_system_prompt`.
+- `aios-security::Capability::from_name` parses canonical, short and alias capability names for settings validation.
+
+### Verified
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test --workspace` (0 failed)
+- `python scripts/check_unsafe_safety.py HEAD`
+
 ## Unreleased — native browser media rendering (2026-11-28)
 
 ### Added

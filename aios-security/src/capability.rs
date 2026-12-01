@@ -83,6 +83,32 @@ impl Capability {
             Self::SystemConfig,
         ]
     }
+
+    /// Parse a capability from its canonical `CAP_*` name, short name, or
+    /// display-friendly alias such as `NetConnect`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let normalized = name.trim().to_ascii_uppercase().replace('-', "_");
+        let normalized = normalized.strip_prefix("CAP_").unwrap_or(&normalized);
+        match normalized {
+            "NET_BIND" | "NETBIND" => Some(Self::NetBind),
+            "NET_CONNECT" | "NETCONNECT" => Some(Self::NetConnect),
+            "NET_LISTEN" | "NETLISTEN" => Some(Self::NetListen),
+            "FS_READ" | "FSREAD" => Some(Self::FsRead),
+            "FS_WRITE" | "FSWRITE" => Some(Self::FsWrite),
+            "FS_DELETE" | "FSDELETE" => Some(Self::FsDelete),
+            "HW_ACCESS" | "HWACCESS" => Some(Self::HwAccess),
+            "MEM_ALLOC" | "MEMALLOC" => Some(Self::MemAlloc),
+            "MEM_SHARE" | "MEMSHARE" => Some(Self::MemShare),
+            "SCHED_MODIFY" | "SCHEDMODIFY" => Some(Self::SchedModify),
+            "BLOCK_LOAD" | "BLOCKLOAD" => Some(Self::BlockLoad),
+            "BLOCK_UNLOAD" | "BLOCKUNLOAD" => Some(Self::BlockUnload),
+            "PROCESS_SPAWN" | "PROCESSSPAWN" => Some(Self::ProcessSpawn),
+            "PROCESS_KILL" | "PROCESSKILL" => Some(Self::ProcessKill),
+            "SYSTEM_CONFIG" | "SYSTEMCONFIG" => Some(Self::SystemConfig),
+            "ALL" => Some(Self::All),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for Capability {
@@ -237,5 +263,19 @@ mod tests {
     #[test]
     fn test_all_variants_count() {
         assert_eq!(Capability::all_variants().len(), 15);
+    }
+
+    #[test]
+    fn test_from_name_accepts_aliases() {
+        assert_eq!(
+            Capability::from_name("CAP_NET_CONNECT"),
+            Some(Capability::NetConnect)
+        );
+        assert_eq!(
+            Capability::from_name("NetConnect"),
+            Some(Capability::NetConnect)
+        );
+        assert_eq!(Capability::from_name("fs-read"), Some(Capability::FsRead));
+        assert_eq!(Capability::from_name("unknown"), None);
     }
 }

@@ -1,5 +1,22 @@
 # Журнал разработки AIOS
 
+## Unreleased — гибкие настройки голосового ассистента (2026-12-01)
+
+### Добавлено
+- `aios-voice/src/config.rs`: постоянные `AssistantSettings` для голосового конвейера с `CaptureSettings`, `SttSettings`, `BehaviorSettings` и `PersonaSettings`; `SttEnginePreference::{Auto,Local,Cloud,Disabled}` и `ConfirmationMode::{Always,WhenPrivileged,Never}`; JSON-сохранение в `<AIOS_DATA_DIR>/voice_assistant.json` с валидацией, нормализацией и атомарной записью.
+- `aios-voice`: `VoicePipeline` учитывает настройки (`with_parts`, `from_settings`, `update_settings`, `settings`, `capture_is_active`); конфиг захвата применяется при следующем старте, STT-движок пересобирается сразу, обновления отклоняются во время активного захвата; отключённый ассистент отклоняет старт/транскрибацию/текстовый ввод.
+- `aios-bridge`: аутентифицированные `GET/PUT /api/v1/voice/settings`; DTO `VoiceSettingsResponse` и `VoiceSettingsUpdateRequest`; runtime применяет и сохраняет настройки через `VoiceRuntime`.
+- Поведение выполнения: политика подтверждения (`always` / `when_privileged` / `never`, по умолчанию `when_privileged`), опциональные `auto_approve_capabilities` для режима `when_privileged` (канонические имена `CAP_*` или алиасы, без обхода проверок возможностей WASM/аудита), `save_workflows` и `max_generation_attempts`.
+- Настройки STT: выбор движка, язык, опциональный каталог локальной модели, cloud URL/model/timeout/max audio bytes; API-ключи STT остаются в `AIOS_STT_API_KEY` / `aios_core::secrets`, а не в JSON настроек.
+- Персона: `assistant_name` и `extra_system_prompt`, добавляемый после встроенных правил EasyLang; проверка «только код» остаётся границей безопасности. `BorrowedLlmScriptLlm`/`LlmScriptLlm` получили `with_system_prompt`.
+- `aios-security::Capability::from_name` разбирает канонические, короткие и алиасные имена возможностей для валидации настроек.
+
+### Проверено
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test --workspace` (0 ошибок)
+- `python scripts/check_unsafe_safety.py HEAD`
+
 ## Unreleased — медиавоспроизведение в нативном браузере (28.11.2026)
 
 ### Добавлено

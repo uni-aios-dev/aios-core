@@ -1761,6 +1761,20 @@ block run minesweeper show
 
 Фазы голоса также передаются через аутентифицированный `/ws/voice` и включаются как `voice_phase` в `/ws/telemetry`. `GET /api/v1/voice/status` возвращает `script_diff` и `host_calls` помимо фазы, скрипта и разрешений, а `GET /api/v1/voice/audit` — последние сохранённые записи host-вызовов. REST-эндпоинты используют тот же bearer-токен, что и остальной API.
 
+### Настройки
+
+`GET /api/v1/voice/settings` возвращает текущие `AssistantSettings`; `PUT /api/v1/voice/settings` валидирует, применяет, сохраняет и возвращает нормализованные настройки. Настройки хранятся в `<AIOS_DATA_DIR>/voice_assistant.json`.
+
+| Группа | Поля | Примечания |
+|---|---|---|
+| `enabled` | `bool` | Главный переключатель голоса; отключённый ассистент отклоняет старт/транскрибацию/текстовый ввод. |
+| `capture` | `mode`, `vad_silence_ms`, `vad_threshold_rms`, `max_duration_ms` | Конфиг захвата/VAD; применяется при следующем старте записи. |
+| `stt` | `engine`, `language`, `local_model_dir`, `cloud_url`, `cloud_model`, `cloud_timeout_ms`, `cloud_max_audio_bytes` | `engine`: `auto`/`local`/`cloud`/`disabled`. API-ключи STT остаются в `AIOS_STT_API_KEY` или `aios_core::secrets`, а не в JSON настроек. |
+| `behavior` | `confirmation_mode`, `auto_approve_capabilities`, `save_workflows`, `max_generation_attempts` | `confirmation_mode`: `always`/`when_privileged`/`never` (по умолчанию `when_privileged`). `auto_approve_capabilities` пропускают подтверждение только для перечисленных возможностей в режиме `when_privileged` и никогда не обходят проверки WASM/аудит. `never` — явный опасный opt-in и логируется. |
+| `persona` | `assistant_name`, `extra_system_prompt` | Дополнительный промпт добавляется после встроенных правил EasyLang; проверка «только код» остаётся границей безопасности. |
+
+Обновления настроек отклоняются во время активного захвата. STT-движок пересобирается сразу после успешного обновления.
+
 ### Инвентарь аудио
 
 `GET /api/v1/audio/devices` возвращает найденные устройства ввода/вывода с шиной, именем драйвера, идентификаторами vendor/device, полем `id_source`, родным форматом сэмплов, флагом устройства по умолчанию, логическим полем `microphone_available` и счётчиком `drivers_detected`. `id_source` равен `"reported"` для настоящих ID шины и `"stablesynthetic"` для детерминированных ID, выведенных из имени устройства. `POST /api/v1/audio/rescan` обновляет кэш инвентаря после подключения или отключения устройства. Оба эндпоинта требуют тот же bearer-токен, что и остальные маршруты `/api/v1/*`. В консоли тот же инвентарь виден в `sys info` / `hw detect` строкой `audio`.

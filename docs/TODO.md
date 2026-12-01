@@ -1155,3 +1155,7 @@ Completed:
   `<AIOS_DATA_DIR>/voice_audit.jsonl`, inspectable via `GET /api/v1/voice/audit`.
 - Stable audio identifiers: ALSA card aliases improve real PCI/USB matching,
   and name-only endpoints receive deterministic ids marked by `id_source`.
+- Flexible voice assistant settings: `AssistantSettings` persisted in
+  `<AIOS_DATA_DIR>/voice_assistant.json`, `GET/PUT /api/v1/voice/settings`,
+  configurable capture/STT/confirmation/persona/workflow behavior, and
+  capability-aware auto-approve without bypassing WASM checks or audit.

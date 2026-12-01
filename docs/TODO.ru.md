@@ -1393,3 +1393,7 @@ Double-buffer + damage, оконный syscall + композитор, набо�
 - Стабильные аудио-идентификаторы: алиасы карт ALSA улучшают сопоставление с
   реальными PCI/USB, а устройства только с именем получают детерминированные ID
   с пометкой `id_source`.
+- Гибкие настройки голосового ассистента: `AssistantSettings` сохраняются в
+  `<AIOS_DATA_DIR>/voice_assistant.json`, `GET/PUT /api/v1/voice/settings`,
+  настраиваемые capture/STT/confirmation/persona/workflow, и авто-одобрение
+  возможностей без обхода проверок WASM и аудита.

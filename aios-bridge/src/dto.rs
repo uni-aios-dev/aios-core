@@ -1,5 +1,6 @@
 use aios_hal::audio::AudioDevice;
 use aios_store::manifest::SignatureInfo;
+use aios_voice::config::AssistantSettings;
 use serde::{Deserialize, Serialize};
 
 /// Maximum accepted user prompt length in characters.
@@ -74,6 +75,18 @@ pub struct VoiceStatusResponse {
 pub struct VoiceAuditResponse {
     /// Most recent audit entries, oldest first.
     pub entries: Vec<serde_json::Value>,
+}
+
+/// Current voice assistant settings.
+#[derive(Debug, Serialize)]
+pub struct VoiceSettingsResponse {
+    pub settings: AssistantSettings,
+}
+
+/// Full replacement for voice assistant settings.
+#[derive(Debug, Deserialize)]
+pub struct VoiceSettingsUpdateRequest {
+    pub settings: AssistantSettings,
 }
 
 /// Authenticated snapshot of the host audio inventory.

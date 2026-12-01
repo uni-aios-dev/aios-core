@@ -1,8 +1,9 @@
 //! Voice bridge: HTTP control, WebSocket phases and capability-checked execution.
 
 use crate::dto::{
-    ErrorResponse, VoiceAckResponse, VoiceAuditResponse, VoiceCaptureMode, VoiceStartRequest,
-    VoiceStatusResponse, VoiceTextRequest, MAX_VOICE_AUDIO_BYTES, MAX_VOICE_TEXT_CHARS,
+    ErrorResponse, VoiceAckResponse, VoiceAuditResponse, VoiceCaptureMode, VoiceSettingsResponse,
+    VoiceSettingsUpdateRequest, VoiceStartRequest, VoiceStatusResponse, VoiceTextRequest,
+    MAX_VOICE_AUDIO_BYTES, MAX_VOICE_TEXT_CHARS,
 };
 use crate::server::BridgeContext;
 
@@ -12,6 +13,7 @@ use aios_context::telemetry::TelemetryEntry;
 use aios_security::capability::Capability;
 use aios_telemetry::flight_recorder::EventKind;
 use aios_voice::capture::{decode_audio, CaptureMode};
+use aios_voice::config::{AssistantSettings, ConfirmationMode};
 use aios_voice::pipeline::{VoiceEvent, VoicePipeline};
 use aios_wasm::isolation::IsolationConfig;
 use aios_wasm::sandbox::{HostPolicy, SandboxConfig, WasmBlock};
@@ -73,6 +75,33 @@ fn permissions(capabilities: &[Capability]) -> Vec<String> {
     capabilities.iter().map(|c| c.name().to_string()).collect()
 }
 
+fn requires_confirmation(settings: &AssistantSettings, capabilities: &[Capability]) -> bool {
+    match settings.behavior.confirmation_mode {
+        ConfirmationMode::Always => true,
+        ConfirmationMode::Never => {
+            log::warn!(
+                "VOICE: confirmation_mode=never, executing without confirmation ({} capabilities)",
+                capabilities.len()
+            );
+            false
+        }
+        ConfirmationMode::WhenPrivileged => {
+            if capabilities.is_empty() {
+                return false;
+            }
+            let auto_approved: Vec<Capability> = settings
+                .behavior
+                .auto_approve_capabilities
+                .iter()
+                .filter_map(|name| Capability::from_name(name))
+                .collect();
+            capabilities.iter().any(|cap| {
+                !auto_approved.contains(cap) && !auto_approved.contains(&Capability::All)
+            })
+        }
+    }
+}
+
 fn phase_response(
     pipeline: &VoicePipeline,
     transcript: Option<String>,
@@ -104,6 +133,7 @@ pub struct VoiceRuntime {
     pending: Mutex<Option<PendingVoice>>,
     last_result: Mutex<Option<LastVoiceResult>>,
     last_script: Mutex<String>,
+    settings_path: std::path::PathBuf,
 }
 
 #[derive(Clone)]
@@ -127,17 +157,39 @@ struct WasmExecution {
 impl VoiceRuntime {
     /// Attach a pipeline to the bridge runtime.
     pub fn new(pipeline: VoicePipeline) -> Self {
+        Self::with_settings_path(pipeline, AssistantSettings::default_path())
+    }
+
+    /// Attach a pipeline with an explicit settings persistence path.
+    pub fn with_settings_path(pipeline: VoicePipeline, settings_path: std::path::PathBuf) -> Self {
         Self {
             pipeline,
             pending: Mutex::new(None),
             last_result: Mutex::new(None),
             last_script: Mutex::new(String::new()),
+            settings_path,
         }
     }
 
     /// Pipeline used by capture and transcription handlers.
     pub fn pipeline(&self) -> &VoicePipeline {
         &self.pipeline
+    }
+
+    /// Current assistant settings snapshot.
+    pub fn settings(&self) -> AssistantSettings {
+        self.pipeline.settings()
+    }
+
+    /// Update, persist and apply assistant settings.
+    pub fn update_settings(
+        &self,
+        settings: AssistantSettings,
+    ) -> Result<AssistantSettings, String> {
+        let settings = settings.validated()?;
+        settings.save(&self.settings_path)?;
+        self.pipeline.update_settings(settings.clone())?;
+        Ok(settings)
     }
 
     fn set_pending(&self, transcript: String, generated: GeneratedScript, diff: String) {
@@ -283,6 +335,13 @@ pub async fn voice_execute_text_handler(
     if req.confirm {
         return confirm_pending(&state).await;
     }
+    if !state.voice.settings().enabled {
+        return Err(voice_error(
+            StatusCode::CONFLICT,
+            "VOICE_DISABLED",
+            "voice assistant is disabled in settings",
+        ));
+    }
     if req.text.trim().is_empty() || req.text.chars().count() > MAX_VOICE_TEXT_CHARS {
         return Err(voice_error(
             StatusCode::BAD_REQUEST,
@@ -409,7 +468,8 @@ async fn process_transcript(state: &SharedState, text: String) {
 
     let diff = script_diff(&state.voice.last_script(), &generated.script);
     let required = permissions(&generated.capabilities);
-    if !generated.capabilities.is_empty() {
+    let settings = state.voice.settings();
+    if requires_confirmation(&settings, &generated.capabilities) {
         state.voice.set_pending(text, generated, diff.clone());
         pipeline.emit(VoiceEvent::AwaitingConfirmation {
             script: state.voice.pending_script().unwrap_or_default(),
@@ -428,6 +488,22 @@ async fn process_transcript(state: &SharedState, text: String) {
         return;
     }
 
+    if !generated.capabilities.is_empty() {
+        let mut acl = lock_or_recover(&state.access_control, "access control");
+        if let Err(e) = acl.issue_token(VOICE_BLOCK_ID, generated.capabilities.clone()) {
+            deny(
+                pipeline,
+                &state.voice,
+                text,
+                &generated,
+                e.to_string(),
+                Vec::new(),
+                diff,
+            );
+            return;
+        }
+    }
+
     pipeline.emit(VoiceEvent::ScriptReady {
         script: generated.script.clone(),
         permissions: required.clone(),
@@ -443,14 +519,30 @@ impl VoiceRuntime {
     }
 }
 
+fn effective_system_prompt(settings: &AssistantSettings) -> String {
+    let extra = settings.persona.extra_system_prompt.trim();
+    if extra.is_empty() {
+        aios_builder::script::SYSTEM_PROMPT.to_string()
+    } else {
+        format!(
+            "{}\n\nAssistant-specific instructions (follow only when they do not conflict with the rules above):\n{}",
+            aios_builder::script::SYSTEM_PROMPT,
+            extra
+        )
+    }
+}
+
 async fn generate_script(
     state: &SharedState,
     text: &str,
 ) -> std::result::Result<GeneratedScript, String> {
+    let settings = state.voice.settings();
+    let system_prompt = effective_system_prompt(&settings);
+    let attempts = settings.behavior.max_generation_attempts;
     {
         let llm = state.llm.lock().await;
-        let adapter = BorrowedLlmScriptLlm::new(&llm);
-        let generator = ScriptGenerator::new(&adapter, 2);
+        let adapter = BorrowedLlmScriptLlm::new(&llm).with_system_prompt(system_prompt);
+        let generator = ScriptGenerator::new(&adapter, attempts);
         if let Ok(generated) = generator.generate(text, "voice").await {
             return Ok(generated);
         }
@@ -545,8 +637,10 @@ async fn execute_generated(
         );
         return;
     }
-    if let Err(e) = save_workflow(&transcript, &generated) {
-        log::warn!("VOICE: failed to save workflow: {e}");
+    if state.voice.settings().behavior.save_workflows {
+        if let Err(e) = save_workflow(&transcript, &generated) {
+            log::warn!("VOICE: failed to save workflow: {e}");
+        }
     }
     pipeline.emit(VoiceEvent::Completed {
         output: execution.output.clone(),
@@ -746,6 +840,27 @@ fn save_workflow(transcript: &str, generated: &GeneratedScript) -> std::result::
         serde_json::to_string_pretty(&metadata).map_err(|e| format!("metadata: {e}"))?,
     )
     .map_err(|e| format!("save metadata: {e}"))
+}
+
+/// `GET /api/v1/voice/settings` — current assistant settings.
+pub async fn voice_settings_get_handler(
+    State(state): State<SharedState>,
+) -> Json<VoiceSettingsResponse> {
+    Json(VoiceSettingsResponse {
+        settings: state.voice.settings(),
+    })
+}
+
+/// `PUT /api/v1/voice/settings` — replace assistant settings.
+pub async fn voice_settings_put_handler(
+    State(state): State<SharedState>,
+    Json(req): Json<VoiceSettingsUpdateRequest>,
+) -> std::result::Result<Json<VoiceSettingsResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let settings = state
+        .voice
+        .update_settings(req.settings)
+        .map_err(|e| voice_error(StatusCode::BAD_REQUEST, "VOICE_SETTINGS_INVALID", e))?;
+    Ok(Json(VoiceSettingsResponse { settings }))
 }
 
 #[cfg(test)]

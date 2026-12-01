@@ -1725,6 +1725,20 @@ Open the **Builder** tab and use the **Voice Control** panel. The mic button sta
 
 Voice phases are also streamed on authenticated `/ws/voice` and included as `voice_phase` in `/ws/telemetry`. `GET /api/v1/voice/status` returns `script_diff` and `host_calls` in addition to phase/script/permissions, and `GET /api/v1/voice/audit` returns the most recent persisted host-call records. REST control endpoints require the same bearer token as the rest of the API.
 
+### Settings
+
+`GET /api/v1/voice/settings` returns the current `AssistantSettings`; `PUT /api/v1/voice/settings` validates, applies, persists and returns the normalized settings. Settings are stored at `<AIOS_DATA_DIR>/voice_assistant.json`.
+
+| Group | Fields | Notes |
+|---|---|---|
+| `enabled` | `bool` | Master voice switch; disabled assistant rejects start/transcribe/text input. |
+| `capture` | `mode`, `vad_silence_ms`, `vad_threshold_rms`, `max_duration_ms` | Capture/VAD config; applied on next recording start. |
+| `stt` | `engine`, `language`, `local_model_dir`, `cloud_url`, `cloud_model`, `cloud_timeout_ms`, `cloud_max_audio_bytes` | `engine`: `auto`/`local`/`cloud`/`disabled`. STT API keys stay in `AIOS_STT_API_KEY` or `aios_core::secrets`, not in settings JSON. |
+| `behavior` | `confirmation_mode`, `auto_approve_capabilities`, `save_workflows`, `max_generation_attempts` | `confirmation_mode`: `always`/`when_privileged`/`never` (default `when_privileged`). `auto_approve_capabilities` only skips confirmation for listed capabilities in `when_privileged` mode and never bypasses WASM checks/audit. `never` is an explicit dangerous opt-in and is logged. |
+| `persona` | `assistant_name`, `extra_system_prompt` | Extra prompt is appended after built-in EasyLang rules; code-only validation remains the safety boundary. |
+
+Settings updates are rejected while capture is active. STT engine is rebuilt immediately after a successful update.
+
 ### Audio inventory
 
 `GET /api/v1/audio/devices` returns the detected input/output endpoints with their bus, driver name, vendor/device ids, `id_source`, native sample format, default flag, a `microphone_available` boolean and a `drivers_detected` count. `id_source` is `"reported"` for real bus ids and `"stablesynthetic"` for deterministic ids derived from a name-only endpoint. `POST /api/v1/audio/rescan` refreshes the cached inventory after plugging or unplugging a device. Both endpoints require the same bearer token as the other `/api/v1/*` routes. In the console the same inventory appears in `sys info` / `hw detect` as the `audio` line.

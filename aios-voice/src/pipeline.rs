@@ -3,6 +3,7 @@
 use crate::capture::{
     AudioFrame, AudioSource, CaptureConfig, CaptureController, CaptureMode, Level, MicrophoneSource,
 };
+use crate::config::{AssistantSettings, SttEnginePreference};
 use crate::stt::{
     CloudSttConfig, CloudSttEngine, Language, LocalWhisperEngine, SttEngine, UnavailableSttEngine,
 };
@@ -74,6 +75,76 @@ fn lock_or_recover<'a, T>(mutex: &'a Mutex<T>, label: &str) -> MutexGuard<'a, T>
     })
 }
 
+fn build_stt_engine(settings: &AssistantSettings) -> Arc<dyn SttEngine> {
+    match settings.stt.engine {
+        SttEnginePreference::Disabled => Arc::new(UnavailableSttEngine),
+        SttEnginePreference::Local => {
+            let dir = settings
+                .stt
+                .local_model_dir
+                .clone()
+                .or_else(|| std::env::var("AIOS_WHISPER_MODEL").ok())
+                .unwrap_or_else(|| "models/whisper".to_string());
+            Arc::new(LocalWhisperEngine::new(dir))
+        }
+        SttEnginePreference::Cloud => {
+            let mut config = CloudSttConfig::from_env();
+            if !settings.stt.cloud_url.trim().is_empty() {
+                config.url = settings.stt.cloud_url.clone();
+            }
+            if !settings.stt.cloud_model.trim().is_empty() {
+                config.model = settings.stt.cloud_model.clone();
+            }
+            config.timeout = Duration::from_millis(settings.stt.cloud_timeout_ms);
+            config.max_audio_bytes = settings.stt.cloud_max_audio_bytes;
+            if config.url.trim().is_empty() {
+                Arc::new(UnavailableSttEngine)
+            } else {
+                match CloudSttEngine::new(config) {
+                    Ok(engine) => Arc::new(engine),
+                    Err(e) => {
+                        log::warn!("VOICE: failed to build cloud STT engine: {e}");
+                        Arc::new(UnavailableSttEngine)
+                    }
+                }
+            }
+        }
+        SttEnginePreference::Auto => {
+            let dir = settings
+                .stt
+                .local_model_dir
+                .clone()
+                .or_else(|| std::env::var("AIOS_WHISPER_MODEL").ok())
+                .unwrap_or_else(|| "models/whisper".to_string());
+            let local = LocalWhisperEngine::new(dir);
+            if local.is_available() {
+                Arc::new(local)
+            } else {
+                let mut cloud = CloudSttConfig::from_env();
+                if !settings.stt.cloud_url.trim().is_empty() {
+                    cloud.url = settings.stt.cloud_url.clone();
+                }
+                if !settings.stt.cloud_model.trim().is_empty() {
+                    cloud.model = settings.stt.cloud_model.clone();
+                }
+                cloud.timeout = Duration::from_millis(settings.stt.cloud_timeout_ms);
+                cloud.max_audio_bytes = settings.stt.cloud_max_audio_bytes;
+                if cloud.url.trim().is_empty() {
+                    Arc::new(UnavailableSttEngine)
+                } else {
+                    match CloudSttEngine::new(cloud) {
+                        Ok(engine) => Arc::new(engine),
+                        Err(e) => {
+                            log::warn!("VOICE: failed to build cloud STT engine: {e}");
+                            Arc::new(UnavailableSttEngine)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Capture + STT part of the voice pipeline. Script generation and execution
 /// are driven by the bridge, which consumes the same event bus.
 #[derive(Clone)]
@@ -81,8 +152,8 @@ pub struct VoicePipeline {
     events: broadcast::Sender<VoiceEvent>,
     current: Arc<Mutex<VoiceEvent>>,
     capture: Arc<Mutex<CaptureController>>,
-    stt: Arc<dyn SttEngine>,
-    language: Language,
+    stt: Arc<Mutex<Arc<dyn SttEngine>>>,
+    settings: Arc<Mutex<AssistantSettings>>,
     task: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
@@ -94,41 +165,46 @@ impl VoicePipeline {
         capture_config: CaptureConfig,
         language: Language,
     ) -> Self {
+        let mut settings = AssistantSettings::default();
+        settings.stt.language = language;
+        settings.capture.mode = capture_config.mode;
+        settings.capture.vad_silence_ms = capture_config.vad_silence_ms;
+        settings.capture.vad_threshold_rms = capture_config.vad_threshold_rms;
+        settings.capture.max_duration_ms = capture_config.max_duration_ms;
+        Self::with_parts(source, stt, settings)
+    }
+
+    /// Build a pipeline from explicit parts and assistant settings.
+    pub fn with_parts(
+        source: Box<dyn AudioSource>,
+        stt: Arc<dyn SttEngine>,
+        settings: AssistantSettings,
+    ) -> Self {
+        let settings = settings.validated().unwrap_or_default();
         let (events, _) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
-        let capture = CaptureController::new(source, capture_config);
+        let capture = CaptureController::new(source, settings.capture.to_capture_config());
         Self {
             events,
             current: Arc::new(Mutex::new(VoiceEvent::Idle)),
             capture: Arc::new(Mutex::new(capture)),
-            stt,
-            language,
+            stt: Arc::new(Mutex::new(stt)),
+            settings: Arc::new(Mutex::new(settings)),
             task: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// Production pipeline: local Whisper when a model is installed, otherwise
-    /// the configured Whisper-compatible HTTP endpoint.
+    /// Production pipeline using settings loaded from the default data directory.
     pub fn with_defaults() -> Self {
-        let local = LocalWhisperEngine::from_env();
-        let stt: Arc<dyn SttEngine> = if local.is_available() {
-            Arc::new(local)
-        } else {
-            let cloud = CloudSttConfig::from_env();
-            if cloud.url.is_empty() {
-                Arc::new(UnavailableSttEngine)
-            } else {
-                Arc::new(
-                    CloudSttEngine::new(cloud)
-                        .expect("failed to construct the configured cloud STT client"),
-                )
-            }
-        };
-        Self::new(
-            Box::new(MicrophoneSource::new()),
-            stt,
-            CaptureConfig::default(),
-            Language::Auto,
-        )
+        let settings =
+            AssistantSettings::load(&AssistantSettings::default_path()).unwrap_or_default();
+        Self::from_settings(settings)
+    }
+
+    /// Production pipeline with explicit settings.
+    pub fn from_settings(settings: AssistantSettings) -> Self {
+        let settings = settings.validated().unwrap_or_default();
+        let stt = build_stt_engine(&settings);
+        Self::with_parts(Box::new(MicrophoneSource::new()), stt, settings)
     }
 
     /// Subscribe to phase changes.
@@ -149,16 +225,47 @@ impl VoicePipeline {
 
     /// Recognized language setting.
     pub fn language(&self) -> Language {
-        self.language
+        lock_or_recover(&self.settings, "voice settings")
+            .stt
+            .language
+    }
+
+    /// Current assistant settings snapshot.
+    pub fn settings(&self) -> AssistantSettings {
+        lock_or_recover(&self.settings, "voice settings").clone()
+    }
+
+    /// Update assistant settings. Rejected while capture is active to avoid
+    /// swapping the STT engine mid-session.
+    pub fn update_settings(&self, settings: AssistantSettings) -> Result<(), String> {
+        let settings = settings.validated()?;
+        if self.capture_is_active() {
+            return Err("cannot update voice settings while capture is active".into());
+        }
+        let stt = build_stt_engine(&settings);
+        *lock_or_recover(&self.settings, "voice settings") = settings;
+        *lock_or_recover(&self.stt, "voice stt") = stt;
+        Ok(())
+    }
+
+    /// Whether capture is currently active.
+    pub fn capture_is_active(&self) -> bool {
+        lock_or_recover(&self.capture, "voice capture").is_active()
     }
 
     /// Start recording. `mode` overrides the configured PTT/toggle mode.
     pub fn start(&self, mode: Option<CaptureMode>) -> Result<(), String> {
+        let settings = self.settings();
+        if !settings.enabled {
+            return Err("voice assistant is disabled in settings".into());
+        }
         {
             let mut capture = lock_or_recover(&self.capture, "voice capture");
+            let mut config = settings.capture.to_capture_config();
             if let Some(mode) = mode {
-                capture.config_mut().mode = mode;
+                config.mode = mode;
             }
+            *capture.config_mut() = config;
             if capture.is_active() {
                 return Err("capture already running".into());
             }
@@ -187,8 +294,18 @@ impl VoicePipeline {
 
     /// Transcribe an uploaded audio buffer without touching the microphone.
     pub async fn transcribe_frame(&self, frame: AudioFrame) -> Result<String, String> {
+        let settings = self.settings();
+        if !settings.enabled {
+            let reason = "voice assistant is disabled in settings".to_string();
+            self.emit(VoiceEvent::Failed {
+                reason: reason.clone(),
+            });
+            return Err(reason);
+        }
         self.emit(VoiceEvent::Transcribing);
-        match self.stt.transcribe(&frame, self.language).await {
+        let stt = lock_or_recover(&self.stt, "voice stt").clone();
+        let language = settings.stt.language;
+        match stt.transcribe(&frame, language).await {
             Ok(text) => {
                 self.emit(VoiceEvent::Transcribed { text: text.clone() });
                 Ok(text)
@@ -204,6 +321,12 @@ impl VoicePipeline {
 
     /// Inject a transcript from manual or text-only input into the same pipeline.
     pub fn submit_text(&self, text: String) {
+        if !self.settings().enabled {
+            self.emit(VoiceEvent::Failed {
+                reason: "voice assistant is disabled in settings".into(),
+            });
+            return;
+        }
         self.emit(VoiceEvent::Transcribed { text });
     }
 

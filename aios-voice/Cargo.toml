@@ -6,6 +6,7 @@ description = "Microphone capture, speech recognition and voice pipeline state m
 
 [dependencies]
 aios-core = { path = "../aios-core" }
+aios-security = { path = "../aios-security" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time", "rt"] }

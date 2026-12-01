@@ -56,24 +56,50 @@ pub trait ScriptLlm: Send + Sync {
 /// Adapter that drives a real [`LlmEngine`] with the strict code-only prompt.
 pub struct LlmScriptLlm {
     engine: LlmEngine,
+    system_prompt: String,
 }
 
 impl LlmScriptLlm {
     /// Wrap an LLM engine for script generation.
     pub fn new(engine: LlmEngine) -> Self {
-        Self { engine }
+        Self {
+            engine,
+            system_prompt: SYSTEM_PROMPT.to_string(),
+        }
+    }
+
+    /// Override the system prompt used for generation.
+    pub fn with_system_prompt(mut self, system_prompt: impl Into<String>) -> Self {
+        let prompt = system_prompt.into();
+        if !prompt.trim().is_empty() {
+            self.system_prompt = prompt;
+        }
+        self
     }
 }
 
 /// Adapter that borrows an [`LlmEngine`] held by a long-lived service.
 pub struct BorrowedLlmScriptLlm<'a> {
     engine: &'a LlmEngine,
+    system_prompt: String,
 }
 
 impl<'a> BorrowedLlmScriptLlm<'a> {
     /// Wrap a borrowed LLM engine for one generation call.
     pub fn new(engine: &'a LlmEngine) -> Self {
-        Self { engine }
+        Self {
+            engine,
+            system_prompt: SYSTEM_PROMPT.to_string(),
+        }
+    }
+
+    /// Override the system prompt used for generation.
+    pub fn with_system_prompt(mut self, system_prompt: impl Into<String>) -> Self {
+        let prompt = system_prompt.into();
+        if !prompt.trim().is_empty() {
+            self.system_prompt = prompt;
+        }
+        self
     }
 }
 
@@ -84,7 +110,7 @@ impl ScriptLlm for BorrowedLlmScriptLlm<'_> {
     ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
         Box::pin(async move {
             let request = LlmRequest {
-                system_prompt: SYSTEM_PROMPT.to_string(),
+                system_prompt: self.system_prompt.clone(),
                 user_prompt: prompt.to_string(),
                 max_tokens: 512,
                 temperature: 0.1,
@@ -106,7 +132,7 @@ impl ScriptLlm for LlmScriptLlm {
     ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
         Box::pin(async move {
             let request = LlmRequest {
-                system_prompt: SYSTEM_PROMPT.to_string(),
+                system_prompt: self.system_prompt.clone(),
                 user_prompt: prompt.to_string(),
                 max_tokens: 512,
                 temperature: 0.1,
