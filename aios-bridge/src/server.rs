@@ -1829,4 +1829,113 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["settings"]["persona"]["assistant_name"], "TestBot");
     }
+
+    #[tokio::test]
+    async fn voice_endpoints_require_auth_and_allow_authenticated_reads() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let scheduler = Arc::new(Mutex::new(Scheduler::new(4096)));
+        let registry = BlockRegistry::new();
+        let acl = AccessControlLayer::new(b"test-secret".to_vec(), 60_000);
+        let watchdog = Watchdog::new(WatchdogConfig::default());
+        let mut ctx = BridgeContext::new(scheduler, registry, acl, watchdog, 99);
+        ctx.voice = Arc::new(crate::voice::VoiceRuntime::with_settings_path(
+            aios_voice::pipeline::VoicePipeline::new(
+                Box::new(aios_voice::capture::MockAudioSource::new(vec![vec![
+                    0.0;
+                    1600
+                ]])),
+                Arc::new(aios_voice::stt::MockSttEngine::with_text("status")),
+                aios_voice::capture::CaptureConfig::default(),
+                aios_voice::stt::Language::Auto,
+            ),
+            dir.path().join(aios_voice::config::SETTINGS_FILE_NAME),
+        ));
+        let mut auth = crate::auth::AuthStore::new(dir.path()).expect("auth store");
+        let token = auth.register("alice", "password12345").expect("register");
+        ctx = ctx.with_auth(Arc::new(Mutex::new(auth)));
+        let app = build_router(Arc::new(ctx));
+
+        let cases: Vec<(axum::http::Method, &str, Option<serde_json::Value>)> = vec![
+            (axum::http::Method::GET, "/api/v1/voice/status", None),
+            (axum::http::Method::GET, "/api/v1/voice/audit", None),
+            (axum::http::Method::GET, "/api/v1/voice/settings", None),
+            (
+                axum::http::Method::POST,
+                "/api/v1/voice/start",
+                Some(serde_json::json!({ "mode": "toggle" })),
+            ),
+            (axum::http::Method::POST, "/api/v1/voice/stop", None),
+            (
+                axum::http::Method::POST,
+                "/api/v1/voice/execute-text",
+                Some(serde_json::json!({ "text": "status", "confirm": false })),
+            ),
+            (
+                axum::http::Method::PUT,
+                "/api/v1/voice/settings",
+                Some(
+                    serde_json::json!({ "settings": aios_voice::config::AssistantSettings::default() }),
+                ),
+            ),
+        ];
+
+        for (method, uri, body_json) in &cases {
+            let mut req = Request::builder().method(method.clone()).uri(*uri);
+            let body = if let Some(json) = body_json {
+                req = req.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(json).unwrap())
+            } else {
+                Body::empty()
+            };
+            let resp = app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::UNAUTHORIZED,
+                "{method} {uri} should require auth"
+            );
+        }
+
+        // Transcribe takes raw bytes, not JSON.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/voice/transcribe")
+                    .header("content-type", "application/octet-stream")
+                    .body(Body::from(vec![0u8; 16]))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+        for uri in ["/api/v1/voice/status", "/api/v1/voice/audit"] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .header("authorization", format!("Bearer {token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "{uri} should succeed with auth"
+            );
+            let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert!(json.is_object(), "{uri} should return JSON object");
+        }
+    }
 }

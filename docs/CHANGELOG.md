@@ -11,7 +11,7 @@
 - Persona settings: `assistant_name` and `extra_system_prompt` appended after built-in EasyLang rules; code-only validation remains the safety boundary. `BorrowedLlmScriptLlm`/`LlmScriptLlm` gained `with_system_prompt`.
 - `aios-security::Capability::from_name` parses canonical, short and alias capability names for settings validation.
 - Bridge voice unit tests for settings runtime roundtrip/validation, confirmation policy, persona prompt composition, and `GET/PUT /api/v1/voice/settings` handlers.
-- Router-level integration test (`aios-bridge/src/server.rs`) verifies auth is required and `GET/PUT /api/v1/voice/settings` roundtrip works through `build_router` + `tower::ServiceExt::oneshot`; `build_router` extracted for testable router composition.
+- Router-level integration tests (`aios-bridge/src/server.rs`) verify auth is required and `GET/PUT /api/v1/voice/settings` roundtrips through `build_router` + `tower::ServiceExt::oneshot`; `build_router` extracted for testable router composition. Additional router test covers auth-required 401 for voice status/audit/settings/start/stop/transcribe/execute-text and authenticated 200 for status/audit reads.
 - AIOS Studio Voice Control panel: Assistant settings editor loads/saves `AssistantSettings` via `GET/PUT /api/v1/voice/settings` (capture/STT/behavior/persona fields).
 
 ### Verified
