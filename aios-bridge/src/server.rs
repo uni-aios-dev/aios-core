@@ -162,46 +162,9 @@ fn lock_or_recover<'a, T>(mutex: &'a Mutex<T>, label: &str) -> MutexGuard<'a, T>
     })
 }
 
-pub async fn start_server(state: SharedState, addr: &str) -> Result<()> {
-    start_server_with_shutdown(state, addr, std::future::pending()).await
-}
-
-/// Starts the bridge listener and stops it gracefully when `shutdown` resolves.
-pub async fn start_server_with_shutdown<F>(
-    state: SharedState,
-    addr: &str,
-    shutdown: F,
-) -> Result<()>
-where
-    F: std::future::Future<Output = ()> + Send + 'static,
-{
-    // CORS: restrict to a single origin when configured, otherwise disable
-    // CORS headers entirely (the UI is served from the same origin as the
-    // API, so cross-origin access is not needed). This replaces the previous
-    // permissive policy that allowed any website to call the bridge.
-    let allowed_origin = std::env::var("AIOS_CORS_ORIGIN").ok();
-    let cors = match allowed_origin {
-        Some(origin) => {
-            let value = axum::http::HeaderValue::from_str(&origin).map_err(|e| {
-                BridgeError::ServerError(format!("Invalid AIOS_CORS_ORIGIN '{origin}': {e}"))
-            })?;
-            Some(
-                CorsLayer::new()
-                    .allow_origin(AllowOrigin::exact(value))
-                    .allow_headers(Any)
-                    .allow_methods([
-                        axum::http::Method::GET,
-                        axum::http::Method::POST,
-                        axum::http::Method::OPTIONS,
-                    ]),
-            )
-        }
-        None => None,
-    };
-
-    tokio::spawn(crate::voice::run_voice_worker(state.clone()));
-
-    let app = Router::new()
+/// Build the HTTP router with auth/rate-limit middleware and static fallback.
+pub fn build_router(state: SharedState) -> Router {
+    Router::new()
         // Public auth endpoints.
         .route("/api/v1/auth/register", post(auth_register_handler))
         .route("/api/v1/auth/login", post(auth_login_handler))
@@ -276,8 +239,49 @@ where
             (State<SharedState>, Request),
         >(state.clone(), record_metrics))
         .with_state(state.clone())
-        .fallback_service(ServeDir::new("aios-studio"));
+        .fallback_service(ServeDir::new("aios-studio"))
+}
 
+pub async fn start_server(state: SharedState, addr: &str) -> Result<()> {
+    start_server_with_shutdown(state, addr, std::future::pending()).await
+}
+
+/// Starts the bridge listener and stops it gracefully when `shutdown` resolves.
+pub async fn start_server_with_shutdown<F>(
+    state: SharedState,
+    addr: &str,
+    shutdown: F,
+) -> Result<()>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    // CORS: restrict to a single origin when configured, otherwise disable
+    // CORS headers entirely (the UI is served from the same origin as the
+    // API, so cross-origin access is not needed). This replaces the previous
+    // permissive policy that allowed any website to call the bridge.
+    let allowed_origin = std::env::var("AIOS_CORS_ORIGIN").ok();
+    let cors = match allowed_origin {
+        Some(origin) => {
+            let value = axum::http::HeaderValue::from_str(&origin).map_err(|e| {
+                BridgeError::ServerError(format!("Invalid AIOS_CORS_ORIGIN '{origin}': {e}"))
+            })?;
+            Some(
+                CorsLayer::new()
+                    .allow_origin(AllowOrigin::exact(value))
+                    .allow_headers(Any)
+                    .allow_methods([
+                        axum::http::Method::GET,
+                        axum::http::Method::POST,
+                        axum::http::Method::OPTIONS,
+                    ]),
+            )
+        }
+        None => None,
+    };
+
+    tokio::spawn(crate::voice::run_voice_worker(state.clone()));
+
+    let app = build_router(state.clone());
     let app = match cors {
         Some(layer) => app.layer(layer),
         None => app,
@@ -1721,5 +1725,108 @@ mod tests {
         .unwrap();
         assert_eq!(procs["process_count"], 0);
         assert_eq!(procs["block_count"], 0);
+    }
+
+    #[tokio::test]
+    async fn voice_settings_router_requires_auth_and_roundtrips() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let scheduler = Arc::new(Mutex::new(Scheduler::new(4096)));
+        let registry = BlockRegistry::new();
+        let acl = AccessControlLayer::new(b"test-secret".to_vec(), 60_000);
+        let watchdog = Watchdog::new(WatchdogConfig::default());
+        let mut ctx = BridgeContext::new(scheduler, registry, acl, watchdog, 99);
+        ctx.voice = Arc::new(crate::voice::VoiceRuntime::with_settings_path(
+            aios_voice::pipeline::VoicePipeline::new(
+                Box::new(aios_voice::capture::MockAudioSource::new(vec![vec![
+                    0.0;
+                    1600
+                ]])),
+                Arc::new(aios_voice::stt::MockSttEngine::with_text("status")),
+                aios_voice::capture::CaptureConfig::default(),
+                aios_voice::stt::Language::Auto,
+            ),
+            dir.path().join(aios_voice::config::SETTINGS_FILE_NAME),
+        ));
+        let mut auth = crate::auth::AuthStore::new(dir.path()).expect("auth store");
+        let token = auth.register("alice", "password12345").expect("register");
+        ctx = ctx.with_auth(Arc::new(Mutex::new(auth)));
+        let app = build_router(Arc::new(ctx));
+
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/voice/settings")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        let get_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/voice/settings")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(get_resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(get_resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["settings"]["persona"]["assistant_name"], "AIOS Voice");
+
+        let mut settings = json["settings"].clone();
+        settings["persona"]["assistant_name"] = serde_json::json!("TestBot");
+        settings["behavior"]["confirmation_mode"] = serde_json::json!("always");
+        let put_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/v1/voice/settings")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({ "settings": settings })).unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(put_resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(put_resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["settings"]["persona"]["assistant_name"], "TestBot");
+        assert_eq!(json["settings"]["behavior"]["confirmation_mode"], "always");
+
+        let get_resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/voice/settings")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(get_resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(get_resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["settings"]["persona"]["assistant_name"], "TestBot");
     }
 }
