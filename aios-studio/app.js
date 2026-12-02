@@ -11,6 +11,7 @@ const API = {
   voiceTranscribe: '/api/v1/voice/transcribe',
   voiceExecuteText: '/api/v1/voice/execute-text',
   voiceStatus: '/api/v1/voice/status',
+  voiceSettings: '/api/v1/voice/settings',
   ws: () => {
     const p = window.location;
     const proto = p.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -378,6 +379,102 @@ function showVoiceNotice(message, error) {
   el.textContent = message;
   el.classList.toggle('voice-error', !!error);
   setTimeout(() => el.classList.remove('voice-error'), 4000);
+}
+
+function setVoiceSettingsStatus(message, error) {
+  const el = document.getElementById('voice-settings-status');
+  if (!el) return;
+  el.textContent = message || '';
+  el.classList.toggle('voice-error', !!error);
+}
+
+function fillVoiceSettings(settings) {
+  if (!settings) return;
+  document.getElementById('vs-enabled').checked = !!settings.enabled;
+  document.getElementById('vs-assistant-name').value = settings.persona?.assistant_name || '';
+  document.getElementById('vs-confirmation').value = settings.behavior?.confirmation_mode || 'when_privileged';
+  document.getElementById('vs-stt-engine').value = settings.stt?.engine || 'auto';
+  document.getElementById('vs-stt-language').value = settings.stt?.language || 'auto';
+  document.getElementById('vs-max-attempts').value = settings.behavior?.max_generation_attempts ?? 2;
+  document.getElementById('vs-save-workflows').checked = !!settings.behavior?.save_workflows;
+  document.getElementById('vs-capture-mode').value = settings.capture?.mode || 'toggle';
+  document.getElementById('vs-vad-silence').value = settings.capture?.vad_silence_ms ?? 900;
+  document.getElementById('vs-vad-threshold').value = settings.capture?.vad_threshold_rms ?? 0.015;
+  document.getElementById('vs-max-duration').value = settings.capture?.max_duration_ms ?? 15000;
+  document.getElementById('vs-auto-approve').value = (settings.behavior?.auto_approve_capabilities || []).join(', ');
+  document.getElementById('vs-local-model').value = settings.stt?.local_model_dir || '';
+  document.getElementById('vs-cloud-url').value = settings.stt?.cloud_url || '';
+  document.getElementById('vs-cloud-model').value = settings.stt?.cloud_model || 'whisper-1';
+  document.getElementById('vs-cloud-timeout').value = settings.stt?.cloud_timeout_ms ?? 30000;
+  document.getElementById('vs-cloud-max-audio').value = settings.stt?.cloud_max_audio_bytes ?? 10485760;
+  document.getElementById('vs-extra-prompt').value = settings.persona?.extra_system_prompt || '';
+}
+
+function collectVoiceSettings() {
+  const autoApprove = document.getElementById('vs-auto-approve').value
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+  const localModel = document.getElementById('vs-local-model').value.trim();
+  return {
+    enabled: document.getElementById('vs-enabled').checked,
+    capture: {
+      mode: document.getElementById('vs-capture-mode').value,
+      vad_silence_ms: Number(document.getElementById('vs-vad-silence').value),
+      vad_threshold_rms: Number(document.getElementById('vs-vad-threshold').value),
+      max_duration_ms: Number(document.getElementById('vs-max-duration').value),
+    },
+    stt: {
+      engine: document.getElementById('vs-stt-engine').value,
+      language: document.getElementById('vs-stt-language').value,
+      local_model_dir: localModel || null,
+      cloud_url: document.getElementById('vs-cloud-url').value.trim(),
+      cloud_model: document.getElementById('vs-cloud-model').value.trim(),
+      cloud_timeout_ms: Number(document.getElementById('vs-cloud-timeout').value),
+      cloud_max_audio_bytes: Number(document.getElementById('vs-cloud-max-audio').value),
+    },
+    behavior: {
+      confirmation_mode: document.getElementById('vs-confirmation').value,
+      auto_approve_capabilities: autoApprove,
+      save_workflows: document.getElementById('vs-save-workflows').checked,
+      max_generation_attempts: Number(document.getElementById('vs-max-attempts').value),
+    },
+    persona: {
+      assistant_name: document.getElementById('vs-assistant-name').value.trim(),
+      extra_system_prompt: document.getElementById('vs-extra-prompt').value.trim(),
+    },
+  };
+}
+
+async function loadVoiceSettings() {
+  try {
+    setVoiceSettingsStatus('Loading...');
+    const r = await apiFetch(API.voiceSettings);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Failed to load settings');
+    fillVoiceSettings(data.settings);
+    setVoiceSettingsStatus('Settings loaded');
+  } catch (e) {
+    if (!(e instanceof AuthError)) setVoiceSettingsStatus(e.message || 'Failed to load settings', true);
+  }
+}
+
+async function saveVoiceSettings() {
+  try {
+    setVoiceSettingsStatus('Saving...');
+    const settings = collectVoiceSettings();
+    const r = await apiFetch(API.voiceSettings, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || data.details || 'Failed to save settings');
+    fillVoiceSettings(data.settings);
+    setVoiceSettingsStatus('Settings saved');
+  } catch (e) {
+    if (!(e instanceof AuthError)) setVoiceSettingsStatus(e.message || 'Failed to save settings', true);
+  }
 }
 
 /* ── Dashboard Updates ── */
@@ -952,6 +1049,7 @@ async function enterApp() {
   connectWs();
   connectVoiceWs();
   await refreshVoiceStatus();
+  await loadVoiceSettings();
   await updateDashboard();
   if (!statusTimer) {
     statusTimer = setInterval(updateDashboard, 5000);

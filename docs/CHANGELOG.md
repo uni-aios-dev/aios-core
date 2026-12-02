@@ -11,6 +11,7 @@
 - Persona settings: `assistant_name` and `extra_system_prompt` appended after built-in EasyLang rules; code-only validation remains the safety boundary. `BorrowedLlmScriptLlm`/`LlmScriptLlm` gained `with_system_prompt`.
 - `aios-security::Capability::from_name` parses canonical, short and alias capability names for settings validation.
 - Bridge voice unit tests for settings runtime roundtrip/validation, confirmation policy, persona prompt composition, and `GET/PUT /api/v1/voice/settings` handlers.
+- AIOS Studio Voice Control panel: Assistant settings editor loads/saves `AssistantSettings` via `GET/PUT /api/v1/voice/settings` (capture/STT/behavior/persona fields).
 
 ### Verified
 - `cargo fmt --all -- --check`

@@ -11,6 +11,7 @@
 - Персона: `assistant_name` и `extra_system_prompt`, добавляемый после встроенных правил EasyLang; проверка «только код» остаётся границей безопасности. `BorrowedLlmScriptLlm`/`LlmScriptLlm` получили `with_system_prompt`.
 - `aios-security::Capability::from_name` разбирает канонические, короткие и алиасные имена возможностей для валидации настроек.
 - Unit-тесты bridge voice для roundtrip/валидации настроек runtime, политики подтверждения, композиции промпта персоны и обработчиков `GET/PUT /api/v1/voice/settings`.
+- Панель Voice Control в AIOS Studio: редактор Assistant settings загружает/сохраняет `AssistantSettings` через `GET/PUT /api/v1/voice/settings` (поля capture/STT/behavior/persona).
 
 ### Проверено
 - `cargo fmt --all -- --check`

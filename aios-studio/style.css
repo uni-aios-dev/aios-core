@@ -366,3 +366,11 @@ tr:hover td{background:var(--bg-hover)}
 .voice-transcript{width:100%;resize:vertical;font-family:inherit}
 .voice-actions{display:flex;gap:8px;margin-top:10px}
 .voice-script{margin-top:12px;padding:12px;background:var(--bg-input);border:1px solid var(--border);border-radius:var(--radius);font-family:Consolas,Monaco,monospace;font-size:12px;white-space:pre-wrap;color:var(--text-primary)}
+.voice-settings{margin-top:14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-input)}
+.voice-settings-summary{cursor:pointer;padding:10px 12px;font-size:13px;color:var(--text-secondary);user-select:none}
+.voice-settings[open] .voice-settings-summary{border-bottom:1px solid var(--border)}
+.voice-settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:12px}
+.voice-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)}
+.voice-field input[type="checkbox"]{width:16px;height:16px}
+.voice-field-wide{grid-column:1/-1}
+.voice-settings .voice-actions{padding:0 12px 12px;margin-top:0;align-items:center}

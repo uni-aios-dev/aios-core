@@ -326,6 +326,59 @@
         <pre id="voice-diff" class="voice-script hidden"></pre>
         <div class="voice-label hidden" id="voice-audit-label">Host calls</div>
         <pre id="voice-audit" class="voice-script hidden"></pre>
+
+        <details class="voice-settings" id="voice-settings">
+          <summary class="voice-settings-summary">Assistant settings</summary>
+          <div class="voice-settings-grid">
+            <label class="voice-field"><span>Enabled</span><input type="checkbox" id="vs-enabled" checked></label>
+            <label class="voice-field"><span>Assistant name</span><input id="vs-assistant-name" class="builder-input" maxlength="512"></label>
+            <label class="voice-field"><span>Confirmation</span>
+              <select id="vs-confirmation" class="builder-input">
+                <option value="when_privileged">when_privileged</option>
+                <option value="always">always</option>
+                <option value="never">never (dangerous)</option>
+              </select>
+            </label>
+            <label class="voice-field"><span>STT engine</span>
+              <select id="vs-stt-engine" class="builder-input">
+                <option value="auto">auto</option>
+                <option value="local">local</option>
+                <option value="cloud">cloud</option>
+                <option value="disabled">disabled</option>
+              </select>
+            </label>
+            <label class="voice-field"><span>STT language</span>
+              <select id="vs-stt-language" class="builder-input">
+                <option value="auto">auto</option>
+                <option value="ru">ru</option>
+                <option value="en">en</option>
+              </select>
+            </label>
+            <label class="voice-field"><span>Max generation attempts</span><input id="vs-max-attempts" class="builder-input" type="number" min="1" max="5"></label>
+            <label class="voice-field"><span>Save workflows</span><input type="checkbox" id="vs-save-workflows" checked></label>
+            <label class="voice-field"><span>Capture mode</span>
+              <select id="vs-capture-mode" class="builder-input">
+                <option value="toggle">toggle</option>
+                <option value="push_to_talk">push_to_talk</option>
+              </select>
+            </label>
+            <label class="voice-field"><span>VAD silence ms</span><input id="vs-vad-silence" class="builder-input" type="number" min="200" max="10000"></label>
+            <label class="voice-field"><span>VAD threshold RMS</span><input id="vs-vad-threshold" class="builder-input" type="number" min="0.001" max="0.5" step="0.001"></label>
+            <label class="voice-field"><span>Max duration ms</span><input id="vs-max-duration" class="builder-input" type="number" min="1000" max="300000"></label>
+            <label class="voice-field voice-field-wide"><span>Auto-approve capabilities (comma-separated, CAP_* or aliases)</span><input id="vs-auto-approve" class="builder-input" placeholder="CAP_NET_CONNECT, FsRead"></label>
+            <label class="voice-field voice-field-wide"><span>Local model dir (optional)</span><input id="vs-local-model" class="builder-input" placeholder="models/whisper"></label>
+            <label class="voice-field"><span>Cloud URL</span><input id="vs-cloud-url" class="builder-input" placeholder="https://.../v1/audio/transcriptions"></label>
+            <label class="voice-field"><span>Cloud model</span><input id="vs-cloud-model" class="builder-input" placeholder="whisper-1"></label>
+            <label class="voice-field"><span>Cloud timeout ms</span><input id="vs-cloud-timeout" class="builder-input" type="number" min="1000" max="120000"></label>
+            <label class="voice-field"><span>Cloud max audio bytes</span><input id="vs-cloud-max-audio" class="builder-input" type="number" min="65536" max="26214400"></label>
+            <label class="voice-field voice-field-wide"><span>Extra system prompt (appended after EasyLang rules)</span><textarea id="vs-extra-prompt" class="builder-input voice-transcript" rows="3" maxlength="4096" placeholder="Optional assistant-specific instructions..."></textarea></label>
+          </div>
+          <div class="voice-actions">
+            <button class="btn btn-outline" onclick="loadVoiceSettings()">Reload</button>
+            <button class="btn btn-accent" onclick="saveVoiceSettings()">Save settings</button>
+            <span class="voice-hint" id="voice-settings-status"></span>
+          </div>
+        </details>
       </div>
 
       <div id="workflow-result" class="hidden" style="margin-top:16px">
