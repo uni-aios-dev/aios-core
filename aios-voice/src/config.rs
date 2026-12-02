@@ -13,6 +13,8 @@ pub const MAX_TEXT_FIELD_CHARS: usize = 512;
 pub const MAX_PROMPT_CHARS: usize = 4_096;
 /// Maximum auto-approve capability entries accepted from API/config.
 pub const MAX_AUTO_APPROVE_CAPABILITIES: usize = 16;
+/// Maximum hard-denied capability entries accepted from API/config.
+pub const MAX_DENIED_CAPABILITIES: usize = 16;
 
 /// Preferred STT engine selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -157,6 +159,61 @@ impl SttSettings {
     }
 }
 
+/// Language hint appended to the script-generation system prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ResponseLanguage {
+    /// Keep the built-in prompt behavior (RU/EN aware).
+    #[default]
+    #[serde(alias = "Auto")]
+    Auto,
+    /// Ask the generator to answer in Russian.
+    #[serde(alias = "Russian", alias = "ru", alias = "русский")]
+    Russian,
+    /// Ask the generator to answer in English.
+    #[serde(alias = "English", alias = "en", alias = "английский")]
+    English,
+}
+
+/// Script generation controls. These limits are enforced in the bridge before
+/// generated code is confirmed or executed, independently of the LLM prompt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GenerationSettings {
+    /// Preferred language for generated explanations and script comments.
+    pub language: ResponseLanguage,
+    /// Hard cap on generated EasyLang source length in characters.
+    pub max_script_chars: usize,
+    /// Hard cap on capabilities a generated script may request.
+    pub max_capabilities: usize,
+    /// Skip the cloud/LLM generator and use the deterministic offline generator.
+    pub prefer_offline: bool,
+}
+
+impl Default for GenerationSettings {
+    fn default() -> Self {
+        Self {
+            language: ResponseLanguage::Auto,
+            max_script_chars: 16_000,
+            max_capabilities: 8,
+            prefer_offline: false,
+        }
+    }
+}
+
+impl GenerationSettings {
+    /// Validate user-provided values.
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1_000..=64_000).contains(&self.max_script_chars) {
+            return Err("generation.max_script_chars must be between 1000 and 64000".into());
+        }
+        if !(1..=32).contains(&self.max_capabilities) {
+            return Err("generation.max_capabilities must be between 1 and 32".into());
+        }
+        Ok(())
+    }
+}
+
 /// Script generation and execution behavior.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -166,6 +223,9 @@ pub struct BehaviorSettings {
     /// Capabilities that may be auto-approved when confirmation mode is `when_privileged`.
     /// Values use canonical `CAP_*` names or short aliases accepted by `Capability::from_name`.
     pub auto_approve_capabilities: Vec<String>,
+    /// Capabilities that are always denied, regardless of confirmation mode.
+    /// Values use canonical `CAP_*` names or aliases. This is a hard safety boundary.
+    pub denied_capabilities: Vec<String>,
     /// Persist generated `.easy/.wasm/.meta.json` workflow artifacts.
     pub save_workflows: bool,
     /// Maximum LLM generation attempts before failing closed.
@@ -177,6 +237,7 @@ impl Default for BehaviorSettings {
         Self {
             confirmation_mode: ConfirmationMode::WhenPrivileged,
             auto_approve_capabilities: Vec::new(),
+            denied_capabilities: Vec::new(),
             save_workflows: true,
             max_generation_attempts: 2,
         }
@@ -189,12 +250,46 @@ impl BehaviorSettings {
         if self.auto_approve_capabilities.len() > MAX_AUTO_APPROVE_CAPABILITIES {
             return Err("behavior.auto_approve_capabilities has too many entries".into());
         }
+        if self.denied_capabilities.len() > MAX_DENIED_CAPABILITIES {
+            return Err("behavior.denied_capabilities has too many entries".into());
+        }
         for cap in &self.auto_approve_capabilities {
             if aios_security::capability::Capability::from_name(cap).is_none() {
                 return Err(format!(
                     "behavior.auto_approve_capabilities contains unknown capability: {cap}"
                 ));
             }
+        }
+        let auto_all = self.auto_approve_capabilities.iter().any(|name| {
+            aios_security::capability::Capability::from_name(name)
+                == Some(aios_security::capability::Capability::All)
+        });
+        for cap in &self.denied_capabilities {
+            if aios_security::capability::Capability::from_name(cap).is_none() {
+                return Err(format!(
+                    "behavior.denied_capabilities contains unknown capability: {cap}"
+                ));
+            }
+            if auto_all
+                || self.auto_approve_capabilities.iter().any(|approved| {
+                    aios_security::capability::Capability::from_name(approved)
+                        == aios_security::capability::Capability::from_name(cap)
+                })
+            {
+                return Err(format!(
+                    "behavior.denied_capabilities conflicts with auto_approve_capabilities: {cap}"
+                ));
+            }
+        }
+        let deny_all = self.denied_capabilities.iter().any(|name| {
+            aios_security::capability::Capability::from_name(name)
+                == Some(aios_security::capability::Capability::All)
+        });
+        if deny_all && !self.auto_approve_capabilities.is_empty() {
+            return Err(
+                "behavior.denied_capabilities (CAP_ALL) conflicts with auto_approve_capabilities"
+                    .into(),
+            );
         }
         if !(1..=5).contains(&self.max_generation_attempts) {
             return Err("behavior.max_generation_attempts must be between 1 and 5".into());
@@ -246,6 +341,8 @@ pub struct AssistantSettings {
     pub capture: CaptureSettings,
     /// Speech recognition settings.
     pub stt: SttSettings,
+    /// Script generation settings.
+    pub generation: GenerationSettings,
     /// Execution/confirmation settings.
     pub behavior: BehaviorSettings,
     /// Assistant identity and prompt customization.
@@ -258,6 +355,7 @@ impl Default for AssistantSettings {
             enabled: true,
             capture: CaptureSettings::default(),
             stt: SttSettings::default(),
+            generation: GenerationSettings::default(),
             behavior: BehaviorSettings::default(),
             persona: PersonaSettings::default(),
         }
@@ -279,6 +377,7 @@ impl AssistantSettings {
             .filter(|value| !value.is_empty());
         self.capture.validate()?;
         self.stt.validate()?;
+        self.generation.validate()?;
         self.behavior.validate()?;
         self.persona.validate()?;
         Ok(self)
@@ -374,6 +473,71 @@ mod tests {
         settings.behavior.auto_approve_capabilities =
             vec!["NetConnect".into(), "CAP_FS_READ".into()];
         assert!(settings.validated().is_ok());
+    }
+
+    #[test]
+    fn generation_limits_are_validated() {
+        let mut settings = AssistantSettings::default();
+        settings.generation.max_script_chars = 999;
+        assert!(settings.clone().validated().is_err());
+        settings.generation.max_script_chars = 16_000;
+        settings.generation.max_capabilities = 33;
+        assert!(settings.clone().validated().is_err());
+        settings.generation.max_capabilities = 8;
+        settings.generation.language = ResponseLanguage::Russian;
+        settings.generation.prefer_offline = true;
+        assert!(settings.validated().is_ok());
+    }
+
+    #[test]
+    fn language_serde_accepts_codes_and_legacy_names() {
+        let ru: Language = serde_json::from_str("\"ru\"").expect("short Russian code");
+        assert_eq!(ru, Language::Russian);
+        let legacy: Language = serde_json::from_str("\"English\"").expect("legacy English name");
+        assert_eq!(legacy, Language::English);
+        assert_eq!(
+            serde_json::to_string(&Language::Russian).expect("serialize language"),
+            "\"russian\""
+        );
+
+        let response: ResponseLanguage =
+            serde_json::from_str("\"en\"").expect("short response language code");
+        assert_eq!(response, ResponseLanguage::English);
+        assert_eq!(
+            serde_json::to_string(&ResponseLanguage::Russian).expect("serialize response language"),
+            "\"russian\""
+        );
+    }
+
+    #[test]
+    fn denied_capabilities_reject_unknown_and_conflicts() {
+        let mut settings = AssistantSettings::default();
+        settings.behavior.denied_capabilities = vec!["NOT_A_CAP".into()];
+        assert!(settings.clone().validated().is_err());
+
+        settings.behavior.denied_capabilities = vec!["CAP_NET_CONNECT".into()];
+        settings.behavior.auto_approve_capabilities = vec!["NetConnect".into()];
+        assert!(settings.clone().validated().is_err());
+
+        settings.behavior.auto_approve_capabilities = vec!["CAP_ALL".into()];
+        assert!(settings.validated().is_err());
+    }
+
+    #[test]
+    fn generation_and_denied_caps_roundtrip_json() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(SETTINGS_FILE_NAME);
+        let mut settings = AssistantSettings::default();
+        settings.generation.language = ResponseLanguage::English;
+        settings.generation.prefer_offline = true;
+        settings.generation.max_script_chars = 8_000;
+        settings.behavior.denied_capabilities = vec!["CAP_FS_DELETE".into()];
+        settings.save(&path).expect("save settings");
+        let loaded = AssistantSettings::load(&path).expect("load settings");
+        assert_eq!(loaded.generation.language, ResponseLanguage::English);
+        assert!(loaded.generation.prefer_offline);
+        assert_eq!(loaded.generation.max_script_chars, 8_000);
+        assert_eq!(loaded.behavior.denied_capabilities, vec!["CAP_FS_DELETE"]);
     }
 
     #[test]

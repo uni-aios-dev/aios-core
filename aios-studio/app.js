@@ -396,12 +396,17 @@ function fillVoiceSettings(settings) {
   document.getElementById('vs-stt-engine').value = settings.stt?.engine || 'auto';
   document.getElementById('vs-stt-language').value = settings.stt?.language || 'auto';
   document.getElementById('vs-max-attempts').value = settings.behavior?.max_generation_attempts ?? 2;
+  document.getElementById('vs-gen-language').value = settings.generation?.language || 'auto';
+  document.getElementById('vs-max-script-chars').value = settings.generation?.max_script_chars ?? 16000;
+  document.getElementById('vs-max-capabilities').value = settings.generation?.max_capabilities ?? 8;
+  document.getElementById('vs-prefer-offline').checked = !!settings.generation?.prefer_offline;
   document.getElementById('vs-save-workflows').checked = !!settings.behavior?.save_workflows;
   document.getElementById('vs-capture-mode').value = settings.capture?.mode || 'toggle';
   document.getElementById('vs-vad-silence').value = settings.capture?.vad_silence_ms ?? 900;
   document.getElementById('vs-vad-threshold').value = settings.capture?.vad_threshold_rms ?? 0.015;
   document.getElementById('vs-max-duration').value = settings.capture?.max_duration_ms ?? 15000;
   document.getElementById('vs-auto-approve').value = (settings.behavior?.auto_approve_capabilities || []).join(', ');
+  document.getElementById('vs-denied-caps').value = (settings.behavior?.denied_capabilities || []).join(', ');
   document.getElementById('vs-local-model').value = settings.stt?.local_model_dir || '';
   document.getElementById('vs-cloud-url').value = settings.stt?.cloud_url || '';
   document.getElementById('vs-cloud-model').value = settings.stt?.cloud_model || 'whisper-1';
@@ -412,6 +417,10 @@ function fillVoiceSettings(settings) {
 
 function collectVoiceSettings() {
   const autoApprove = document.getElementById('vs-auto-approve').value
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+  const deniedCaps = document.getElementById('vs-denied-caps').value
     .split(',')
     .map(s => s.trim())
     .filter(Boolean);
@@ -433,9 +442,16 @@ function collectVoiceSettings() {
       cloud_timeout_ms: Number(document.getElementById('vs-cloud-timeout').value),
       cloud_max_audio_bytes: Number(document.getElementById('vs-cloud-max-audio').value),
     },
+    generation: {
+      language: document.getElementById('vs-gen-language').value,
+      max_script_chars: Number(document.getElementById('vs-max-script-chars').value),
+      max_capabilities: Number(document.getElementById('vs-max-capabilities').value),
+      prefer_offline: document.getElementById('vs-prefer-offline').checked,
+    },
     behavior: {
       confirmation_mode: document.getElementById('vs-confirmation').value,
       auto_approve_capabilities: autoApprove,
+      denied_capabilities: deniedCaps,
       save_workflows: document.getElementById('vs-save-workflows').checked,
       max_generation_attempts: Number(document.getElementById('vs-max-attempts').value),
     },

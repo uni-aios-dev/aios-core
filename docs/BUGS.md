@@ -1,5 +1,17 @@
 # AIOS Known Bugs & Workarounds
 
+## FIXED (2026-12-01): voice settings language values mismatched between Studio and API
+
+- Symptom: Studio Assistant settings sent `stt.language` / `generation.language`
+  as `ru`/`en`, while `aios-voice::stt::Language` serialized as capitalized names
+  and neither type accepted short codes, causing settings save/roundtrip failures
+  or inconsistent values.
+- Fix: `aios-voice::stt::Language` and `aios-voice::config::ResponseLanguage` now
+  serialize as lowercase `auto`/`russian`/`english` and accept short codes and
+  legacy capitalized names on input; Studio select values were updated to canonical
+  `russian`/`english`.
+- **Status:** fixed; covered by language serde alias unit tests.
+
 ## FIXED (2026-11-28): native browser media playback relied on engine defaults
 
 - Symptom: the TUI Web tab and the embedded Boa browser are text-only, so it was

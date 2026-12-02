@@ -13,7 +13,7 @@ use aios_context::telemetry::TelemetryEntry;
 use aios_security::capability::Capability;
 use aios_telemetry::flight_recorder::EventKind;
 use aios_voice::capture::{decode_audio, CaptureMode};
-use aios_voice::config::{AssistantSettings, ConfirmationMode};
+use aios_voice::config::{AssistantSettings, ConfirmationMode, ResponseLanguage};
 use aios_voice::pipeline::{VoiceEvent, VoicePipeline};
 use aios_wasm::isolation::IsolationConfig;
 use aios_wasm::sandbox::{HostPolicy, SandboxConfig, WasmBlock};
@@ -100,6 +100,45 @@ fn requires_confirmation(settings: &AssistantSettings, capabilities: &[Capabilit
             })
         }
     }
+}
+
+/// Validate generated output against user-configured generation limits and
+/// hard-denied capabilities. Called before confirmation or token issuance.
+fn validate_generated(
+    settings: &AssistantSettings,
+    generated: &GeneratedScript,
+) -> Result<(), String> {
+    let script_chars = generated.script.chars().count();
+    if script_chars > settings.generation.max_script_chars {
+        return Err(format!(
+            "generated script exceeds generation.max_script_chars ({script_chars} > {})",
+            settings.generation.max_script_chars
+        ));
+    }
+    if generated.capabilities.len() > settings.generation.max_capabilities {
+        return Err(format!(
+            "generated script requests {} capabilities (generation.max_capabilities = {})",
+            generated.capabilities.len(),
+            settings.generation.max_capabilities
+        ));
+    }
+    let denied: Vec<Capability> = settings
+        .behavior
+        .denied_capabilities
+        .iter()
+        .filter_map(|name| Capability::from_name(name))
+        .collect();
+    if let Some(cap) = generated.capabilities.iter().find(|cap| {
+        denied.contains(cap)
+            || denied.contains(&Capability::All)
+            || (**cap == Capability::All && !denied.is_empty())
+    }) {
+        return Err(format!(
+            "generated script requests denied capability: {}",
+            cap.name()
+        ));
+    }
+    Ok(())
 }
 
 fn phase_response(
@@ -466,9 +505,21 @@ async fn process_transcript(state: &SharedState, text: String) {
         }
     };
 
-    let diff = script_diff(&state.voice.last_script(), &generated.script);
-    let required = permissions(&generated.capabilities);
     let settings = state.voice.settings();
+    let diff = script_diff(&state.voice.last_script(), &generated.script);
+    if let Err(reason) = validate_generated(&settings, &generated) {
+        deny(
+            pipeline,
+            &state.voice,
+            text,
+            &generated,
+            reason,
+            Vec::new(),
+            diff,
+        );
+        return;
+    }
+    let required = permissions(&generated.capabilities);
     if requires_confirmation(&settings, &generated.capabilities) {
         state.voice.set_pending(text, generated, diff.clone());
         pipeline.emit(VoiceEvent::AwaitingConfirmation {
@@ -520,16 +571,22 @@ impl VoiceRuntime {
 }
 
 fn effective_system_prompt(settings: &AssistantSettings) -> String {
-    let extra = settings.persona.extra_system_prompt.trim();
-    if extra.is_empty() {
-        aios_builder::script::SYSTEM_PROMPT.to_string()
-    } else {
-        format!(
-            "{}\n\nAssistant-specific instructions (follow only when they do not conflict with the rules above):\n{}",
-            aios_builder::script::SYSTEM_PROMPT,
-            extra
-        )
+    let mut prompt = aios_builder::script::SYSTEM_PROMPT.to_string();
+    match settings.generation.language {
+        ResponseLanguage::Russian => {
+            prompt.push_str("\n\nRespond in Russian; keep EasyLang keywords unchanged.");
+        }
+        ResponseLanguage::English => {
+            prompt.push_str("\n\nRespond in English; keep EasyLang keywords unchanged.");
+        }
+        ResponseLanguage::Auto => {}
     }
+    let extra = settings.persona.extra_system_prompt.trim();
+    if !extra.is_empty() {
+        prompt.push_str("\n\nAssistant-specific instructions (follow only when they do not conflict with the rules above):\n");
+        prompt.push_str(extra);
+    }
+    prompt
 }
 
 async fn generate_script(
@@ -537,6 +594,12 @@ async fn generate_script(
     text: &str,
 ) -> std::result::Result<GeneratedScript, String> {
     let settings = state.voice.settings();
+    if settings.generation.prefer_offline {
+        const OFFLINE: OfflineScriptLlm = OfflineScriptLlm;
+        return ScriptGenerator::new(&OFFLINE, 1)
+            .generate(text, "voice")
+            .await;
+    }
     let system_prompt = effective_system_prompt(&settings);
     let attempts = settings.behavior.max_generation_attempts;
     {
@@ -562,16 +625,51 @@ async fn confirm_pending(state: &SharedState) -> VoiceResult {
             "no pending script",
         )
     })?;
+    let PendingVoice {
+        transcript,
+        generated,
+        diff,
+    } = pending;
+    let settings = state.voice.settings();
+    if !settings.enabled {
+        let reason = "voice assistant is disabled in settings".to_string();
+        deny(
+            state.voice.pipeline(),
+            &state.voice,
+            transcript,
+            &generated,
+            reason.clone(),
+            Vec::new(),
+            diff,
+        );
+        return Err(voice_error(StatusCode::CONFLICT, "VOICE_DISABLED", reason));
+    }
+    if let Err(reason) = validate_generated(&settings, &generated) {
+        deny(
+            state.voice.pipeline(),
+            &state.voice,
+            transcript,
+            &generated,
+            reason.clone(),
+            Vec::new(),
+            diff,
+        );
+        return Err(voice_error(
+            StatusCode::BAD_REQUEST,
+            "VOICE_GENERATED_REJECTED",
+            reason,
+        ));
+    }
     {
         let mut acl = lock_or_recover(&state.access_control, "access control");
-        acl.issue_token(VOICE_BLOCK_ID, pending.generated.capabilities.clone())
+        acl.issue_token(VOICE_BLOCK_ID, generated.capabilities.clone())
             .map_err(|e| voice_error(StatusCode::FORBIDDEN, "VOICE_ACL", e.to_string()))?;
     }
     state.voice.pipeline().emit(VoiceEvent::ScriptReady {
-        script: pending.generated.script.clone(),
-        permissions: permissions(&pending.generated.capabilities),
+        script: generated.script.clone(),
+        permissions: permissions(&generated.capabilities),
     });
-    execute_generated(state, pending.transcript, pending.generated, pending.diff).await;
+    execute_generated(state, transcript, generated, diff).await;
     Ok(Json(phase_response(
         state.voice.pipeline(),
         None,
@@ -931,6 +1029,105 @@ mod tests {
         )
     }
 
+    fn sample_generated(script: &str, capabilities: Vec<Capability>) -> GeneratedScript {
+        use aios_builder::Workflow;
+        GeneratedScript {
+            script: script.into(),
+            workflow: Workflow::new("voice-test"),
+            wasm: Vec::new(),
+            capabilities,
+            attempts: 1,
+        }
+    }
+
+    #[test]
+    fn validate_generated_enforces_generation_limits_and_denied_caps() {
+        let settings = AssistantSettings::default();
+        let generated = sample_generated("print \"ok\"", vec![Capability::NetConnect]);
+        assert!(validate_generated(&settings, &generated).is_ok());
+
+        let mut tight = settings.clone();
+        tight.generation.max_script_chars = 5;
+        assert!(validate_generated(&tight, &generated)
+            .unwrap_err()
+            .contains("max_script_chars"));
+
+        let mut tight = settings.clone();
+        tight.generation.max_capabilities = 0;
+        assert!(validate_generated(&tight, &generated)
+            .unwrap_err()
+            .contains("max_capabilities"));
+        tight
+            .generation
+            .validate()
+            .expect_err("zero cap limit invalid");
+
+        let mut denied = settings;
+        denied.behavior.denied_capabilities = vec!["CAP_NET_CONNECT".into()];
+        assert!(validate_generated(&denied, &generated)
+            .unwrap_err()
+            .contains("denied capability"));
+
+        let mut deny_all = AssistantSettings::default();
+        deny_all.behavior.denied_capabilities = vec!["CAP_ALL".into()];
+        assert!(validate_generated(&deny_all, &generated)
+            .unwrap_err()
+            .contains("denied capability"));
+    }
+
+    #[tokio::test]
+    async fn confirm_pending_revalidates_denied_capabilities() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let state = test_bridge_state(&dir);
+        let mut settings = state.voice.settings();
+        settings.behavior.denied_capabilities = vec!["CAP_NET_CONNECT".into()];
+        state
+            .voice
+            .update_settings(settings)
+            .expect("denied settings should apply");
+        state.voice.set_pending(
+            "connect to example.com".into(),
+            sample_generated(
+                "net_check \"https://example.com\"",
+                vec![Capability::NetConnect],
+            ),
+            String::new(),
+        );
+
+        let err = confirm_pending(&state)
+            .await
+            .expect_err("denied pending script should be rejected");
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            err.1 .0.details.as_deref(),
+            Some("VOICE_GENERATED_REJECTED")
+        );
+        assert!(err.1 .0.error.contains("denied capability"));
+    }
+
+    #[tokio::test]
+    async fn confirm_pending_rejects_when_disabled() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let state = test_bridge_state(&dir);
+        let mut settings = state.voice.settings();
+        settings.enabled = false;
+        state
+            .voice
+            .update_settings(settings)
+            .expect("disabled settings should apply");
+        state.voice.set_pending(
+            "status".into(),
+            sample_generated("print \"ok\"", Vec::new()),
+            String::new(),
+        );
+
+        let err = confirm_pending(&state)
+            .await
+            .expect_err("disabled assistant should reject confirmation");
+        assert_eq!(err.0, StatusCode::CONFLICT);
+        assert_eq!(err.1 .0.details.as_deref(), Some("VOICE_DISABLED"));
+    }
+
     #[test]
     fn settings_roundtrip_through_runtime() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -939,16 +1136,22 @@ mod tests {
         settings.persona.assistant_name = "TestBot".into();
         settings.behavior.confirmation_mode = ConfirmationMode::Always;
         settings.stt.language = aios_voice::stt::Language::English;
+        settings.generation.language = ResponseLanguage::English;
+        settings.generation.prefer_offline = true;
+        settings.behavior.denied_capabilities = vec!["CAP_FS_DELETE".into()];
         let applied = runtime
             .update_settings(settings.clone())
             .expect("settings should apply");
         assert_eq!(applied.persona.assistant_name, "TestBot");
+        assert!(applied.generation.prefer_offline);
         let loaded =
             AssistantSettings::load(&dir.path().join(aios_voice::config::SETTINGS_FILE_NAME))
                 .expect("settings should load");
         assert_eq!(loaded.persona.assistant_name, "TestBot");
         assert_eq!(loaded.behavior.confirmation_mode, ConfirmationMode::Always);
         assert_eq!(loaded.stt.language, aios_voice::stt::Language::English);
+        assert_eq!(loaded.generation.language, ResponseLanguage::English);
+        assert_eq!(loaded.behavior.denied_capabilities, vec!["CAP_FS_DELETE"]);
     }
 
     #[test]
@@ -991,9 +1194,15 @@ mod tests {
         let base = effective_system_prompt(&settings);
         assert_eq!(base, aios_builder::script::SYSTEM_PROMPT);
 
+        settings.generation.language = ResponseLanguage::Russian;
+        let with_language = effective_system_prompt(&settings);
+        assert!(with_language.contains("Respond in Russian"));
+        assert!(with_language.contains(aios_builder::script::SYSTEM_PROMPT));
+
         settings.persona.extra_system_prompt = "Be concise.".into();
         let with_persona = effective_system_prompt(&settings);
         assert!(with_persona.contains(aios_builder::script::SYSTEM_PROMPT));
+        assert!(with_persona.contains("Respond in Russian"));
         assert!(with_persona.contains("Be concise."));
         assert!(with_persona.contains("Assistant-specific instructions"));
     }

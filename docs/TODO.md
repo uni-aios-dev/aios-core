@@ -1159,3 +1159,7 @@ Completed:
   `<AIOS_DATA_DIR>/voice_assistant.json`, `GET/PUT /api/v1/voice/settings`,
   configurable capture/STT/confirmation/persona/workflow behavior, and
   capability-aware auto-approve without bypassing WASM checks or audit.
+- Generation and hard-deny controls: response language, `max_script_chars`,
+  `max_capabilities`, deterministic `prefer_offline`, and
+  `behavior.denied_capabilities` enforced before confirmation/token issuance
+  and revalidated when a pending script is confirmed.

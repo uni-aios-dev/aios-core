@@ -1397,3 +1397,7 @@ Double-buffer + damage, оконный syscall + композитор, набо�
   `<AIOS_DATA_DIR>/voice_assistant.json`, `GET/PUT /api/v1/voice/settings`,
   настраиваемые capture/STT/confirmation/persona/workflow, и авто-одобрение
   возможностей без обхода проверок WASM и аудита.
+- Управление генерацией и жёсткие запреты: язык ответа, `max_script_chars`,
+  `max_capabilities`, детерминированный `prefer_offline` и
+  `behavior.denied_capabilities`, проверяемые до подтверждения/выдачи токена
+  и повторно при подтверждении ожидающего скрипта.

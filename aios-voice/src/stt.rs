@@ -11,12 +11,19 @@ use std::pin::Pin;
 use std::time::Duration;
 
 /// Requested recognition language.
+///
+/// Serialized as `auto`/`russian`/`english`; short codes and the legacy
+/// capitalized names are accepted on input for compatibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Language {
     /// Let the deployment default decide (`ru` unless overridden).
     #[default]
+    #[serde(alias = "Auto")]
     Auto,
+    #[serde(alias = "Russian", alias = "ru", alias = "русский")]
     Russian,
+    #[serde(alias = "English", alias = "en", alias = "английский")]
     English,
 }
 

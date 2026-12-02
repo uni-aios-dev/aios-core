@@ -350,11 +350,21 @@
             <label class="voice-field"><span>STT language</span>
               <select id="vs-stt-language" class="builder-input">
                 <option value="auto">auto</option>
-                <option value="ru">ru</option>
-                <option value="en">en</option>
+                <option value="russian">ru</option>
+                <option value="english">en</option>
               </select>
             </label>
             <label class="voice-field"><span>Max generation attempts</span><input id="vs-max-attempts" class="builder-input" type="number" min="1" max="5"></label>
+            <label class="voice-field"><span>Response language</span>
+              <select id="vs-gen-language" class="builder-input">
+                <option value="auto">auto</option>
+                <option value="russian">ru</option>
+                <option value="english">en</option>
+              </select>
+            </label>
+            <label class="voice-field"><span>Max script chars</span><input id="vs-max-script-chars" class="builder-input" type="number" min="1000" max="64000"></label>
+            <label class="voice-field"><span>Max capabilities</span><input id="vs-max-capabilities" class="builder-input" type="number" min="1" max="32"></label>
+            <label class="voice-field"><span>Prefer offline generation</span><input type="checkbox" id="vs-prefer-offline"></label>
             <label class="voice-field"><span>Save workflows</span><input type="checkbox" id="vs-save-workflows" checked></label>
             <label class="voice-field"><span>Capture mode</span>
               <select id="vs-capture-mode" class="builder-input">
@@ -366,6 +376,7 @@
             <label class="voice-field"><span>VAD threshold RMS</span><input id="vs-vad-threshold" class="builder-input" type="number" min="0.001" max="0.5" step="0.001"></label>
             <label class="voice-field"><span>Max duration ms</span><input id="vs-max-duration" class="builder-input" type="number" min="1000" max="300000"></label>
             <label class="voice-field voice-field-wide"><span>Auto-approve capabilities (comma-separated, CAP_* or aliases)</span><input id="vs-auto-approve" class="builder-input" placeholder="CAP_NET_CONNECT, FsRead"></label>
+            <label class="voice-field voice-field-wide"><span>Hard-denied capabilities (always blocked)</span><input id="vs-denied-caps" class="builder-input" placeholder="CAP_FS_DELETE, CAP_PROCESS_SPAWN"></label>
             <label class="voice-field voice-field-wide"><span>Local model dir (optional)</span><input id="vs-local-model" class="builder-input" placeholder="models/whisper"></label>
             <label class="voice-field"><span>Cloud URL</span><input id="vs-cloud-url" class="builder-input" placeholder="https://.../v1/audio/transcriptions"></label>
             <label class="voice-field"><span>Cloud model</span><input id="vs-cloud-model" class="builder-input" placeholder="whisper-1"></label>
