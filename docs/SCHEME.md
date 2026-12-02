@@ -523,7 +523,7 @@ Settings: `AssistantSettings` is persisted at `<AIOS_DATA_DIR>/voice_assistant.j
 
 Endpoints: `POST /api/v1/voice/start`, `/stop`, `/transcribe` (WAV or s16le, max 10 MiB), `/execute-text`, `GET /api/v1/voice/status` (adds `script_diff`, `host_calls`), `GET /api/v1/voice/audit`, `GET/PUT /api/v1/voice/settings`, `GET /ws/voice?token=...`. All API routes require bearer auth; WebSocket endpoints self-authenticate. `/ws/telemetry` additionally reports `voice_phase`.
 
-Successful scripts are saved under `<AIOS_WORKFLOWS_DIR|workflows>` as `<stem>.easy`, `<stem>.wasm` and `<stem>.meta.json` containing the originating phrase when `behavior.save_workflows` is enabled. Test coverage: `tests/voice_pipeline_test.rs` (mock audio -> mock LLM -> WASM execution), plus unit tests in `aios-voice` (17), `aios-builder` (34), `aios-wasm` (64) and `aios-bridge` (31).
+Successful scripts are saved under `<AIOS_WORKFLOWS_DIR|workflows>` as `<stem>.easy`, `<stem>.wasm` and `<stem>.meta.json` containing the originating phrase when `behavior.save_workflows` is enabled. Test coverage: `tests/voice_pipeline_test.rs` (mock audio -> mock LLM -> WASM execution), plus unit tests in `aios-voice` (17), `aios-builder` (34), `aios-wasm` (64) and `aios-bridge` (37).
 
 ## 14. Audio Device and Driver Inventory (2026-11-27)
 

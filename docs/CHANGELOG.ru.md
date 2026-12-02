@@ -10,6 +10,7 @@
 - Настройки STT: выбор движка, язык, опциональный каталог локальной модели, cloud URL/model/timeout/max audio bytes; API-ключи STT остаются в `AIOS_STT_API_KEY` / `aios_core::secrets`, а не в JSON настроек.
 - Персона: `assistant_name` и `extra_system_prompt`, добавляемый после встроенных правил EasyLang; проверка «только код» остаётся границей безопасности. `BorrowedLlmScriptLlm`/`LlmScriptLlm` получили `with_system_prompt`.
 - `aios-security::Capability::from_name` разбирает канонические, короткие и алиасные имена возможностей для валидации настроек.
+- Unit-тесты bridge voice для roundtrip/валидации настроек runtime, политики подтверждения, композиции промпта персоны и обработчиков `GET/PUT /api/v1/voice/settings`.
 
 ### Проверено
 - `cargo fmt --all -- --check`

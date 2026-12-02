@@ -525,7 +525,7 @@ window.__aiosWeb3Resolve(id, ok, value) ──────► resolve/reject Pro
 
 Эндпоинты: `POST /api/v1/voice/start`, `/stop`, `/transcribe` (WAV или s16le, максимум 10 МиБ), `/execute-text`, `GET /api/v1/voice/status` (добавляет `script_diff`, `host_calls`), `GET /api/v1/voice/audit`, `GET/PUT /api/v1/voice/settings`, `GET /ws/voice?token=...`. Все API-маршруты требуют bearer-авторизацию; WebSocket проверяют токен самостоятельно. `/ws/telemetry` дополнительно передаёт `voice_phase`.
 
-Успешные скрипты сохраняются в `<AIOS_WORKFLOWS_DIR|workflows>` как `<stem>.easy`, `<stem>.wasm` и `<stem>.meta.json` с исходной фразой, если `behavior.save_workflows` включён. Тестовое покрытие: `tests/voice_pipeline_test.rs` (мок аудио -> мок LLM -> выполнение WASM), а также модульные тесты `aios-voice` (17), `aios-builder` (34), `aios-wasm` (64) и `aios-bridge` (31).
+Успешные скрипты сохраняются в `<AIOS_WORKFLOWS_DIR|workflows>` как `<stem>.easy`, `<stem>.wasm` и `<stem>.meta.json` с исходной фразой, если `behavior.save_workflows` включён. Тестовое покрытие: `tests/voice_pipeline_test.rs` (мок аудио -> мок LLM -> выполнение WASM), а также модульные тесты `aios-voice` (17), `aios-builder` (34), `aios-wasm` (64) и `aios-bridge` (37).
 
 ## 14. Инвентарь аудиоустройств и драйверов (2026-11-27)
 

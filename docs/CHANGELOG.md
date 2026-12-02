@@ -10,6 +10,7 @@
 - STT settings: engine preference, language, optional local model dir, cloud URL/model/timeout/max audio bytes; STT API keys remain in `AIOS_STT_API_KEY` / `aios_core::secrets`, never in settings JSON.
 - Persona settings: `assistant_name` and `extra_system_prompt` appended after built-in EasyLang rules; code-only validation remains the safety boundary. `BorrowedLlmScriptLlm`/`LlmScriptLlm` gained `with_system_prompt`.
 - `aios-security::Capability::from_name` parses canonical, short and alias capability names for settings validation.
+- Bridge voice unit tests for settings runtime roundtrip/validation, confirmation policy, persona prompt composition, and `GET/PUT /api/v1/voice/settings` handlers.
 
 ### Verified
 - `cargo fmt --all -- --check`

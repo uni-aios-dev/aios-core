@@ -911,4 +911,150 @@ mod tests {
         assert_eq!(status.script_diff, "+ browse \"https://example.com\"\n");
         assert_eq!(status.host_calls.len(), 1);
     }
+
+    fn test_pipeline() -> VoicePipeline {
+        VoicePipeline::new(
+            Box::new(aios_voice::capture::MockAudioSource::new(vec![vec![
+                0.0;
+                1600
+            ]])),
+            Arc::new(aios_voice::stt::MockSttEngine::with_text("status")),
+            aios_voice::capture::CaptureConfig::default(),
+            aios_voice::stt::Language::Auto,
+        )
+    }
+
+    fn test_runtime(dir: &tempfile::TempDir) -> VoiceRuntime {
+        VoiceRuntime::with_settings_path(
+            test_pipeline(),
+            dir.path().join(aios_voice::config::SETTINGS_FILE_NAME),
+        )
+    }
+
+    #[test]
+    fn settings_roundtrip_through_runtime() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let runtime = test_runtime(&dir);
+        let mut settings = runtime.settings();
+        settings.persona.assistant_name = "TestBot".into();
+        settings.behavior.confirmation_mode = ConfirmationMode::Always;
+        settings.stt.language = aios_voice::stt::Language::English;
+        let applied = runtime
+            .update_settings(settings.clone())
+            .expect("settings should apply");
+        assert_eq!(applied.persona.assistant_name, "TestBot");
+        let loaded =
+            AssistantSettings::load(&dir.path().join(aios_voice::config::SETTINGS_FILE_NAME))
+                .expect("settings should load");
+        assert_eq!(loaded.persona.assistant_name, "TestBot");
+        assert_eq!(loaded.behavior.confirmation_mode, ConfirmationMode::Always);
+        assert_eq!(loaded.stt.language, aios_voice::stt::Language::English);
+    }
+
+    #[test]
+    fn update_settings_rejects_invalid() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let runtime = test_runtime(&dir);
+        let mut settings = runtime.settings();
+        settings.behavior.auto_approve_capabilities = vec!["NOT_A_CAP".into()];
+        let err = runtime
+            .update_settings(settings)
+            .expect_err("invalid settings should fail");
+        assert!(err.contains("unknown capability"));
+    }
+
+    #[test]
+    fn requires_confirmation_respects_modes() {
+        let mut settings = AssistantSettings::default();
+        let caps = vec![Capability::NetConnect];
+
+        settings.behavior.confirmation_mode = ConfirmationMode::Always;
+        assert!(requires_confirmation(&settings, &[]));
+        assert!(requires_confirmation(&settings, &caps));
+
+        settings.behavior.confirmation_mode = ConfirmationMode::Never;
+        assert!(!requires_confirmation(&settings, &caps));
+
+        settings.behavior.confirmation_mode = ConfirmationMode::WhenPrivileged;
+        assert!(!requires_confirmation(&settings, &[]));
+        assert!(requires_confirmation(&settings, &caps));
+
+        settings.behavior.auto_approve_capabilities = vec!["CAP_NET_CONNECT".into()];
+        assert!(!requires_confirmation(&settings, &caps));
+        let caps2 = vec![Capability::NetConnect, Capability::FsRead];
+        assert!(requires_confirmation(&settings, &caps2));
+    }
+
+    #[test]
+    fn effective_system_prompt_appends_persona() {
+        let mut settings = AssistantSettings::default();
+        let base = effective_system_prompt(&settings);
+        assert_eq!(base, aios_builder::script::SYSTEM_PROMPT);
+
+        settings.persona.extra_system_prompt = "Be concise.".into();
+        let with_persona = effective_system_prompt(&settings);
+        assert!(with_persona.contains(aios_builder::script::SYSTEM_PROMPT));
+        assert!(with_persona.contains("Be concise."));
+        assert!(with_persona.contains("Assistant-specific instructions"));
+    }
+
+    fn test_bridge_state(dir: &tempfile::TempDir) -> SharedState {
+        use aios_block_mgr::registry::BlockRegistry;
+        use aios_process_mgr::scheduler::Scheduler;
+        use aios_security::access_control::AccessControlLayer;
+        use aios_watchdog::watchdog::{Watchdog, WatchdogConfig};
+        use std::sync::Mutex;
+
+        let mut ctx = crate::server::BridgeContext::new(
+            Arc::new(Mutex::new(Scheduler::new(4096))),
+            BlockRegistry::new(),
+            AccessControlLayer::new(b"test-secret".to_vec(), 60_000),
+            Watchdog::new(WatchdogConfig::default()),
+            99,
+        );
+        ctx.voice = Arc::new(test_runtime(dir));
+        Arc::new(ctx)
+    }
+
+    #[tokio::test]
+    async fn voice_settings_handlers_roundtrip() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let state = test_bridge_state(&dir);
+
+        let Json(got) = voice_settings_get_handler(State(state.clone())).await;
+        assert_eq!(got.settings, AssistantSettings::default());
+
+        let mut updated = got.settings.clone();
+        updated.persona.assistant_name = "TestBot".into();
+        updated.behavior.confirmation_mode = ConfirmationMode::Always;
+        let Json(saved) = voice_settings_put_handler(
+            State(state.clone()),
+            Json(VoiceSettingsUpdateRequest { settings: updated }),
+        )
+        .await
+        .expect("settings should be accepted");
+        assert_eq!(saved.settings.persona.assistant_name, "TestBot");
+        assert_eq!(
+            saved.settings.behavior.confirmation_mode,
+            ConfirmationMode::Always
+        );
+
+        let Json(after) = voice_settings_get_handler(State(state)).await;
+        assert_eq!(after.settings.persona.assistant_name, "TestBot");
+    }
+
+    #[tokio::test]
+    async fn voice_settings_handler_rejects_invalid() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let state = test_bridge_state(&dir);
+        let mut settings = AssistantSettings::default();
+        settings.behavior.auto_approve_capabilities = vec!["NOT_A_CAP".into()];
+        let err =
+            voice_settings_put_handler(State(state), Json(VoiceSettingsUpdateRequest { settings }))
+                .await
+                .expect_err("invalid settings should be rejected");
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert_eq!(err.1 .0.details.as_deref(), Some("VOICE_SETTINGS_INVALID"));
+        assert!(err.1 .0.error.contains("unknown capability"));
+    }
 }
