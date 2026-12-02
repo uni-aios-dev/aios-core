@@ -11,7 +11,7 @@
 - Персона: `assistant_name` и `extra_system_prompt`, добавляемый после встроенных правил EasyLang; проверка «только код» остаётся границей безопасности. `BorrowedLlmScriptLlm`/`LlmScriptLlm` получили `with_system_prompt`.
 - `aios-security::Capability::from_name` разбирает канонические, короткие и алиасные имена возможностей для валидации настроек.
 - Unit-тесты bridge voice для roundtrip/валидации настроек runtime, политики подтверждения, композиции промпта персоны и обработчиков `GET/PUT /api/v1/voice/settings`.
-- Router-level интеграционные тесты (`aios-bridge/src/server.rs`) проверяют обязательность auth и roundtrip `GET/PUT /api/v1/voice/settings` через `build_router` + `tower::ServiceExt::oneshot`; `build_router` вынесен для тестируемой композиции роутера. Дополнительный router-тест покрывает 401 без auth для voice status/audit/settings/start/stop/transcribe/execute-text и 200 с auth для чтения status/audit.
+- Router-level интеграционные тесты (`aios-bridge/src/server.rs`) проверяют обязательность auth и roundtrip `GET/PUT /api/v1/voice/settings` через `build_router` + `tower::ServiceExt::oneshot`; `build_router` вынесен для тестируемой композиции роутера. Дополнительные router-тесты покрывают 401 без auth для voice status/audit/settings/start/stop/transcribe/execute-text, 200 с auth для чтения status/audit, а также валидацию/disabled-setting поведение execute-text (`VOICE_TEXT_INVALID`, `VOICE_DISABLED`).
 - Панель Voice Control в AIOS Studio: редактор Assistant settings загружает/сохраняет `AssistantSettings` через `GET/PUT /api/v1/voice/settings` (поля capture/STT/behavior/persona).
 
 ### Проверено

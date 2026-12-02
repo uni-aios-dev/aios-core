@@ -1733,28 +1733,7 @@ mod tests {
         use axum::http::{Request, StatusCode};
         use tower::ServiceExt;
 
-        let dir = tempfile::tempdir().expect("temp dir");
-        let scheduler = Arc::new(Mutex::new(Scheduler::new(4096)));
-        let registry = BlockRegistry::new();
-        let acl = AccessControlLayer::new(b"test-secret".to_vec(), 60_000);
-        let watchdog = Watchdog::new(WatchdogConfig::default());
-        let mut ctx = BridgeContext::new(scheduler, registry, acl, watchdog, 99);
-        ctx.voice = Arc::new(crate::voice::VoiceRuntime::with_settings_path(
-            aios_voice::pipeline::VoicePipeline::new(
-                Box::new(aios_voice::capture::MockAudioSource::new(vec![vec![
-                    0.0;
-                    1600
-                ]])),
-                Arc::new(aios_voice::stt::MockSttEngine::with_text("status")),
-                aios_voice::capture::CaptureConfig::default(),
-                aios_voice::stt::Language::Auto,
-            ),
-            dir.path().join(aios_voice::config::SETTINGS_FILE_NAME),
-        ));
-        let mut auth = crate::auth::AuthStore::new(dir.path()).expect("auth store");
-        let token = auth.register("alice", "password12345").expect("register");
-        ctx = ctx.with_auth(Arc::new(Mutex::new(auth)));
-        let app = build_router(Arc::new(ctx));
+        let (app, token, _dir) = voice_test_app();
 
         let unauth = app
             .clone()
@@ -1830,12 +1809,7 @@ mod tests {
         assert_eq!(json["settings"]["persona"]["assistant_name"], "TestBot");
     }
 
-    #[tokio::test]
-    async fn voice_endpoints_require_auth_and_allow_authenticated_reads() {
-        use axum::body::Body;
-        use axum::http::{Request, StatusCode};
-        use tower::ServiceExt;
-
+    fn voice_test_app() -> (axum::Router, String, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("temp dir");
         let scheduler = Arc::new(Mutex::new(Scheduler::new(4096)));
         let registry = BlockRegistry::new();
@@ -1857,7 +1831,16 @@ mod tests {
         let mut auth = crate::auth::AuthStore::new(dir.path()).expect("auth store");
         let token = auth.register("alice", "password12345").expect("register");
         ctx = ctx.with_auth(Arc::new(Mutex::new(auth)));
-        let app = build_router(Arc::new(ctx));
+        (build_router(Arc::new(ctx)), token, dir)
+    }
+
+    #[tokio::test]
+    async fn voice_endpoints_require_auth_and_allow_authenticated_reads() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let (app, token, _dir) = voice_test_app();
 
         let cases: Vec<(axum::http::Method, &str, Option<serde_json::Value>)> = vec![
             (axum::http::Method::GET, "/api/v1/voice/status", None),
@@ -1937,5 +1920,80 @@ mod tests {
             let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
             assert!(json.is_object(), "{uri} should return JSON object");
         }
+    }
+
+    #[tokio::test]
+    async fn voice_execute_text_router_validates_input_and_disabled_setting() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let (app, token, _dir) = voice_test_app();
+
+        // Empty/whitespace text is rejected before queuing.
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/voice/execute-text")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({ "text": "   " })).unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["details"], "VOICE_TEXT_INVALID");
+
+        // Disable assistant via settings, then execute-text should be rejected.
+        let settings = aios_voice::config::AssistantSettings {
+            enabled: false,
+            ..Default::default()
+        };
+        let put_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("PUT")
+                    .uri("/api/v1/voice/settings")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({ "settings": settings })).unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(put_resp.status(), StatusCode::OK);
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/voice/execute-text")
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&serde_json::json!({ "text": "status" })).unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::CONFLICT);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["details"], "VOICE_DISABLED");
     }
 }
