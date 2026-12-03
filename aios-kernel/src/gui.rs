@@ -38,6 +38,7 @@
 //! restores it (`focus_window` un-minimizes, `render` skips hidden windows).
 
 use crate::framebuffer::{colors, Color, Framebuffer};
+use crate::gui_settings as gs;
 use crate::interrupts::{TICKS, TIMER_HZ};
 use crate::{console, tui, vector};
 use alloc::format;
@@ -129,11 +130,15 @@ const EDGE_T: u8 = 4;
 /// Resize-drag edge mask: bottom edge.
 const EDGE_B: u8 = 8;
 
-/// Desktop background wash: top and bottom stops of the vertical gradient;
-/// their midpoint is the classic flat desktop `08 0C 14`, so the GUI-entry
-/// pixel probe at (1100, 400) still resolves exactly.
-const DESK_TOP: Color = 0x00_0c_10_18;
-const DESK_BOT: Color = 0x00_04_08_10;
+/// Desktop background wash: top and bottom stops of the vertical gradient.
+/// Both are read live from the persisted desktop settings, so changing the
+/// wallpaper in Desktop Settings repaints the whole desktop on the next frame.
+fn desk_top() -> Color {
+    gs::desk_top()
+}
+fn desk_bottom() -> Color {
+    gs::desk_bottom()
+}
 /// Corner radius shared by windows, dialogs and desktop icon tiles.
 const WIN_R: i32 = 7;
 /// Damage pad: soft shadows spill a few pixels past their shape, so every
@@ -141,11 +146,18 @@ const WIN_R: i32 = 7;
 const SHADOW_PAD: usize = 7;
 /// Taskbar top stop of the vertical wash (earlier release).
 const BAR_TOP: Color = 0x00_1a_22_3a;
-const TITLE_ON: Color = 0x00_2e_5a_c2;
 const TITLE_OFF: Color = 0x00_20_2c_48;
 const WIN_BG: Color = 0x00_18_24_48;
 const BAR_BG: Color = 0x00_10_16_2c;
-const BAR_ON: Color = 0x00_2a_4a_92;
+
+/// Active title-bar / Start-button colour, read live from the settings.
+fn title_on() -> Color {
+    gs::title_on()
+}
+/// Selected-row / active-task colour, a darker shade of the live accent.
+fn bar_on() -> Color {
+    gs::bar_on()
+}
 const CLOSE_BG: Color = 0x00_b0_40_40;
 const BTN_BG: Color = 0x00_28_30_50;
 const BAR_MIN: Color = 0x00_0a_0e_1c;
@@ -174,6 +186,9 @@ enum WinKind {
     /// text fields, a scrollable list with a scrollbar and a dropdown menu —
     /// proving keyboard/mouse routing into the focused window's widgets.
     Widgets,
+    /// Desktop Settings: live wallpaper/accent presets and tray toggles,
+    /// persisted to the CMOS user bank so the choice survives a reboot.
+    Settings,
     /// A window owned by a ring-3 task; the id indexes [`CLIENTS`], whose
     /// buffer the window composites on every repaint.
     Client(u8),
@@ -510,6 +525,11 @@ static START_BASE: &[StartEntry] = &[
         title: "Uptime",
         subtitle: "Система · время",
         action: StartAction::Open(WinKind::Clock),
+    },
+    StartEntry {
+        title: "Desktop Settings",
+        subtitle: "AIOS · оформление",
+        action: StartAction::Open(WinKind::Settings),
     },
     StartEntry {
         title: "Welcome",
@@ -1005,6 +1025,7 @@ fn win_title(kind: WinKind) -> &'static str {
         WinKind::Network => "Network",
         WinKind::Tasks => "Task Manager",
         WinKind::Widgets => "Widget Lab",
+        WinKind::Settings => "Desktop Settings",
         WinKind::Client(_) => "ring3 client",
         WinKind::App(id) => APPS.get(id as usize).map(|a| a.title).unwrap_or("AIOS"),
     }
@@ -1165,7 +1186,11 @@ fn spawn(kind: WinKind) {
     let n = window_count();
     let fb_w = console::framebuffer().map(|fb| fb.width()).unwrap_or(800);
     let fb_h = console::framebuffer().map(|fb| fb.height()).unwrap_or(600);
-    let cascade = n % 5;
+    let cascade = if gs::settings().cascade_windows {
+        n % 5
+    } else {
+        0
+    };
     let mut x = (fb_w / 2 + cascade * 28).saturating_sub(WIN_W / 2);
     let mut y = (fb_h / 3 + cascade * 34).min(fb_h.saturating_sub(WIN_H + TASKBAR_H + 20));
     let mut w = WIN_W;
@@ -1195,6 +1220,12 @@ fn spawn(kind: WinKind) {
         x = 500.min(fb_w.saturating_sub(w + 8));
         y = 120.min(fb_h.saturating_sub(h + TASKBAR_H + 8));
         lab_form_load();
+    }
+    if kind == WinKind::Settings {
+        w = 440;
+        h = 320;
+        x = 380.min(fb_w.saturating_sub(w + 8));
+        y = 120.min(fb_h.saturating_sub(h + TASKBAR_H + 8));
     }
     unsafe {
         let wins = &mut *core::ptr::addr_of_mut!(WINS);
@@ -1637,8 +1668,9 @@ fn kind_rank(kind: WinKind) -> u8 {
         WinKind::Network => 4,
         WinKind::Tasks => 5,
         WinKind::Widgets => 6,
-        WinKind::Client(id) => 7 + id,
-        WinKind::App(id) => 7 + MAX_CLIENTS as u8 + id,
+        WinKind::Settings => 7,
+        WinKind::Client(id) => 8 + id,
+        WinKind::App(id) => 8 + MAX_CLIENTS as u8 + id,
     }
 }
 
@@ -1649,7 +1681,7 @@ fn kind_rank(kind: WinKind) -> u8 {
 fn taskbar_slots() -> [usize; MAX_WINS] {
     let mut out = [usize::MAX; MAX_WINS];
     let mut n = 0usize;
-    for rank in 0u8..(7 + MAX_CLIENTS as u8 + APPS.len() as u8) {
+    for rank in 0u8..(8 + MAX_CLIENTS as u8 + APPS.len() as u8) {
         for i in 0..MAX_WINS {
             let hit = unsafe {
                 (*core::ptr::addr_of!(WINS))[i].map(|w| kind_rank(w.kind) == rank) == Some(true)
@@ -2440,7 +2472,7 @@ fn draw_start(fb: &Framebuffer) {
             break;
         }
         let ry = y + START_HEADER_H + visible * START_ROW_H;
-        let bg = if visible == sel { BAR_ON } else { WIN_BG };
+        let bg = if visible == sel { bar_on() } else { WIN_BG };
         unsafe {
             fb.fill_rect(x + 4, ry, w - 8, START_ROW_H, bg);
         }
@@ -2497,6 +2529,8 @@ pub fn enter() {
     if active() {
         return;
     }
+    // Load the persisted desktop settings once, before the first frame.
+    gs::init();
     if let Some(fb) = console::framebuffer() {
         ensure_backbuffer(fb);
     }
@@ -2919,6 +2953,11 @@ pub fn handle_scancode(sc: u8) -> bool {
     if net_key(sc) {
         return true;
     }
+    // Desktop Settings consumes its own shortcut keys (arrows, C/G/W) while
+    // focused; everything else falls through to the normal routing.
+    if settings_key(sc) {
+        return true;
+    }
     // Real in-kernel apps own their keys before the generic widget form: the
     // calculator, store, viewer and editor each consume digits, arrows and
     // editing keys instead of feeding a hidden demo form.
@@ -3279,7 +3318,7 @@ pub fn on_mouse(dx: i32, dy: i32, buttons: u8) {
 
 /// Paints the Task Manager body (earlier release): the Task/Status column header on
 /// its own strip, one 16 px row per open window in task-bar rank order (the
-/// selected row highlighted with [`BAR_ON`], status Running/Background/
+/// selected row highlighted with [`bar_on()`], status Running/Background/
 /// Minimized), then the `N tasks` count and the current selection line. Row
 /// clicks are resolved by [`task_row_click`]; the button plates come from
 /// [`draw_widgets`].
@@ -3322,10 +3361,10 @@ fn draw_tasks(fb: &Framebuffer, win: &Window, max_px: usize) {
         let selected = sel == Some(w.kind);
         if selected {
             unsafe {
-                fb.fill_rect(hx, y, hw, TASK_ROW_H, BAR_ON);
+                fb.fill_rect(hx, y, hw, TASK_ROW_H, bar_on());
             }
         }
-        let bg = if selected { BAR_ON } else { WIN_BG };
+        let bg = if selected { bar_on() } else { WIN_BG };
         tui::draw_text(fb, hx + 4, y, win_live_title(w), TEXT, bg, col2);
         let status = if w.focused {
             "Running"
@@ -3430,17 +3469,33 @@ fn hit_taskbar(fb: &Framebuffer, x: usize, y: usize) -> Option<usize> {
     if y < fb.height().saturating_sub(TASKBAR_H) {
         return None;
     }
+    let settings = gs::settings();
+    let globe_w = if settings.network_globe { 20 } else { 0 };
+    let clock_w = if settings.taskbar_clock {
+        tui::text_width(&uptime_hms()) + 10
+    } else {
+        0
+    };
+    let tray_x = fb.width().saturating_sub(globe_w + clock_w + 4);
     let mut bx = START_BTN_W + 4;
     for i in taskbar_slots() {
-        if i == usize::MAX {
+        if i == usize::MAX || bx + 8 > tray_x.saturating_sub(4) {
             break;
         }
         if let Some(win) = unsafe { (*core::ptr::addr_of!(WINS))[i].as_ref() } {
-            let w = 8 + tui::text_width(win_live_title(win));
+            let avail = tray_x
+                .saturating_sub(4)
+                .saturating_sub(bx)
+                .saturating_sub(8);
+            let title = short_label(win_live_title(win), avail);
+            let w = 8 + tui::text_width(&title);
+            if w == 0 || w > tray_x.saturating_sub(4).saturating_sub(bx) {
+                break;
+            }
             if x >= bx && x < bx + w {
                 return Some(i);
             }
-            bx += w + 4;
+            bx = bx.saturating_add(w + 4);
         }
     }
     None
@@ -3450,7 +3505,9 @@ fn hit_taskbar(fb: &Framebuffer, x: usize, y: usize) -> Option<usize> {
 /// (a 10 px dot inside the last 18 px of the strip); it opens the Network
 /// window on click.
 fn hit_globe(fb: &Framebuffer, x: usize, y: usize) -> bool {
-    y >= fb.height().saturating_sub(TASKBAR_H) && x + 18 >= fb.width()
+    gs::settings().network_globe
+        && y >= fb.height().saturating_sub(TASKBAR_H)
+        && x + 18 >= fb.width()
 }
 
 /// Serial label of a window: clients are addressed by id, everything else
@@ -3820,7 +3877,7 @@ const fn form_slot(kind: WinKind) -> usize {
         WinKind::Network => 4,
         WinKind::Tasks => 5,
         WinKind::Widgets => 6,
-        WinKind::Client(_) | WinKind::App(_) => 7,
+        WinKind::Settings | WinKind::Client(_) | WinKind::App(_) => 7,
     }
 }
 
@@ -4317,7 +4374,7 @@ fn dirty_kind(kind: WinKind) {
 }
 
 /// Paints the host window's widget table over its body content: each plate
-/// uses [`BTN_BG`], lifted to [`BAR_ON`] while [`WIDGET_HOVER`] points at it,
+/// uses [`BTN_BG`], lifted to [`bar_on()`] while [`WIDGET_HOVER`] points at it,
 /// with the label centered and clipped to the plate's right edge.
 fn draw_widgets(fb: &Framebuffer, win: &Window) {
     let hover = unsafe { *core::ptr::addr_of!(WIDGET_HOVER) };
@@ -4349,7 +4406,7 @@ fn draw_widgets(fb: &Framebuffer, win: &Window) {
                     let cx = ax + 4 + count * console::TEXT_ADVANCE;
                     if cx + 2 < ax + w {
                         unsafe {
-                            fb.fill_rect(cx, ay + 2, 2, h.saturating_sub(4), BAR_ON);
+                            fb.fill_rect(cx, ay + 2, 2, h.saturating_sub(4), bar_on());
                         }
                     }
                 }
@@ -4385,7 +4442,7 @@ fn draw_widgets(fb: &Framebuffer, win: &Window) {
                 let (ax, ay) = (win.x + x, win.y + y);
                 let open = win.kind == WinKind::Widgets && form_menu(win.kind) == id;
                 let plate = if open || hover == Some((win.kind, wi)) {
-                    BAR_ON
+                    bar_on()
                 } else {
                     BTN_BG
                 };
@@ -4405,7 +4462,7 @@ fn draw_widgets(fb: &Framebuffer, win: &Window) {
                     for (k, item) in items.iter().enumerate() {
                         let iy = ay + h + k * MENU_ROW_H;
                         let ihover = cx >= ax && cx < ax + dw && cy >= iy && cy < iy + MENU_ROW_H;
-                        let bg = if ihover { BAR_ON } else { BTN_BG };
+                        let bg = if ihover { bar_on() } else { BTN_BG };
                         unsafe {
                             fb.fill_rect(ax, iy, dw, MENU_ROW_H, bg);
                             fb.fill_rect(ax, iy, dw, 1, vector::mix(bg, TEXT_DIM, 120));
@@ -4435,7 +4492,7 @@ fn draw_widgets(fb: &Framebuffer, win: &Window) {
                     let focused = win.kind == WinKind::Network
                         && unsafe { (*core::ptr::addr_of!(NET_DRAFT)).focus } == field;
                     let border = if focused {
-                        BAR_ON
+                        bar_on()
                     } else if hover == Some((win.kind, wi)) {
                         TEXT
                     } else {
@@ -4445,7 +4502,7 @@ fn draw_widgets(fb: &Framebuffer, win: &Window) {
                     continue;
                 }
                 let plate = if hover == Some((win.kind, wi)) {
-                    BAR_ON
+                    bar_on()
                 } else {
                     BTN_BG
                 };
@@ -4536,7 +4593,7 @@ fn draw_plate(
 }
 
 /// Paints a checkbox (earlier release): a square box whose caption sits to its right.
-/// The box border is [`BAR_ON`] when hovered, the interior shows a check mark
+/// The box border is [`bar_on()`] when hovered, the interior shows a check mark
 /// when on, and the caption is [`TEXT`] (dimmed while off).
 fn draw_checkbox(
     fb: &Framebuffer,
@@ -4549,7 +4606,7 @@ fn draw_checkbox(
 ) {
     let box_sz = h.min(12);
     let by = ay + (h - box_sz) / 2;
-    let border = if hovered { BAR_ON } else { TEXT_DIM };
+    let border = if hovered { bar_on() } else { TEXT_DIM };
     unsafe {
         fb.fill_rect(ax, by, box_sz, box_sz, NET_BOX_BG);
     }
@@ -4584,7 +4641,7 @@ fn draw_radio(
     let r = h.min(12) / 2;
     let cx = ax + r + 1;
     let cy = ay + h / 2;
-    let border = if hovered { BAR_ON } else { TEXT_DIM };
+    let border = if hovered { bar_on() } else { TEXT_DIM };
     for dy in 0..(2 * r + 3) {
         for dx in 0..(2 * r + 3) {
             let px = cx as i32 + dx as i32 - (r as i32 + 1);
@@ -4670,7 +4727,7 @@ struct SliderView<'a> {
 }
 
 /// Paints a slider (earlier release): caption on the left, a sunken track with the
-/// filled portion in [`BAR_ON`], a [`TEXT`] thumb at the value, and the numeric
+/// filled portion in [`bar_on()`], a [`TEXT`] thumb at the value, and the numeric
 /// value on the right.
 fn draw_slider(fb: &Framebuffer, view: SliderView<'_>) {
     let SliderView {
@@ -4697,7 +4754,7 @@ fn draw_slider(fb: &Framebuffer, view: SliderView<'_>) {
     let ty0 = cy.saturating_sub(SLIDER_TRACK_H / 2);
     unsafe {
         fb.fill_rect(tx, ty0, tw, SLIDER_TRACK_H, BTN_BG);
-        fb.fill_rect(tx, ty0, off, SLIDER_TRACK_H, BAR_ON);
+        fb.fill_rect(tx, ty0, off, SLIDER_TRACK_H, bar_on());
     }
     draw_edge_box(
         fb,
@@ -4705,7 +4762,7 @@ fn draw_slider(fb: &Framebuffer, view: SliderView<'_>) {
         ty0,
         tw,
         SLIDER_TRACK_H,
-        if hovered { BAR_ON } else { TEXT_DIM },
+        if hovered { bar_on() } else { TEXT_DIM },
     );
     let thx = (tx + off).saturating_sub(SLIDER_THUMB / 2);
     unsafe {
@@ -4754,7 +4811,7 @@ fn draw_edge_box(fb: &Framebuffer, ax: usize, ay: usize, w: usize, h: usize, bor
 }
 
 /// Paints a text-field box: a filled [`NET_BOX_BG`] surface with a border that
-/// is [`BAR_ON`] when focused, [`TEXT`] when hovered, [`TEXT_DIM`] otherwise.
+/// is [`bar_on()`] when focused, [`TEXT`] when hovered, [`TEXT_DIM`] otherwise.
 fn draw_field_box(
     fb: &Framebuffer,
     ax: usize,
@@ -4768,7 +4825,7 @@ fn draw_field_box(
         fb.fill_rect(ax, ay, w, h, NET_BOX_BG);
     }
     let border = if focused {
-        BAR_ON
+        bar_on()
     } else if hovered {
         TEXT
     } else {
@@ -4904,6 +4961,13 @@ fn dispatch_click(fb: &Framebuffer, x: usize, y: usize) {
                     hit_any = true;
                     break;
                 }
+                // Desktop Settings paints and hit-tests its own swatches and
+                // toggle rows; the generic widget form does not apply.
+                if win.kind == WinKind::Settings && settings_click(win, x, y) {
+                    focus_window(i);
+                    hit_any = true;
+                    break;
+                }
                 // In-kernel apps hit-test their own buttons and list rows
                 // before the generic Task Manager row logic.
                 app_click(win, x, y);
@@ -4947,14 +5011,14 @@ fn dispatch_click(fb: &Framebuffer, x: usize, y: usize) {
 /// Idle repaints are therefore limited to the live telemetry windows instead
 /// of the whole screen.
 /// Desktop background colour of scanline `row`: the slow vertical wash from
-/// [`DESK_TOP`] to [`DESK_BOT`]. Channel steps truncate toward zero, which
+/// [`desk_top()`] to [`desk_bottom()`]. Channel steps truncate toward zero, which
 /// makes the screen midpoint land exactly on the classic flat desktop tone.
 fn desk_color(row: usize, h: usize) -> Color {
     let span = (h.max(2) - 1) as i32;
     let k = row.min(h.saturating_sub(1)) as i32;
     let ch = |shift: u32| -> u32 {
-        let t = ((DESK_TOP >> shift) & 0xff) as i32;
-        let b = ((DESK_BOT >> shift) & 0xff) as i32;
+        let t = ((desk_top() >> shift) & 0xff) as i32;
+        let b = ((desk_bottom() >> shift) & 0xff) as i32;
         (t + ((b - t) * k) / span) as u32
     };
     (ch(16) << 16) | (ch(8) << 8) | ch(0)
@@ -5134,7 +5198,7 @@ fn draw_taskbar(fb: &Framebuffer) {
     }
     // Bottom-left Start button: the three bars are vector-painted because the
     // glyph font has no U+2630 box, the label uses the Cyrillic glyph table.
-    let start_bg = if start_open() { BAR_ON } else { TITLE_ON };
+    let start_bg = if start_open() { bar_on() } else { title_on() };
     unsafe {
         vector::fill_round(
             fb,
@@ -5151,7 +5215,18 @@ fn draw_taskbar(fb: &Framebuffer) {
         }
     }
     tui::draw_text(fb, 26, y, "Пуск", TEXT, start_bg, START_BTN_W);
-    let tray_x = fb.width().saturating_sub(20);
+    // Tray contents are configurable: an optional uptime clock and the network
+    // state globe. They are laid out from the right edge so window buttons stop
+    // before them.
+    let settings = gs::settings();
+    let globe_w = if settings.network_globe { 20 } else { 0 };
+    let clock = if settings.taskbar_clock {
+        Some(uptime_hms())
+    } else {
+        None
+    };
+    let clock_w = clock.as_ref().map(|c| tui::text_width(c) + 10).unwrap_or(0);
+    let tray_x = fb.width().saturating_sub(globe_w + clock_w + 4);
     let mut bx = START_BTN_W + 4;
     for i in taskbar_slots() {
         if i == usize::MAX || bx + 8 > tray_x.saturating_sub(4) {
@@ -5168,7 +5243,7 @@ fn draw_taskbar(fb: &Framebuffer) {
                 break;
             }
             let bg = if win.focused {
-                BAR_ON
+                bar_on()
             } else if win.minimized {
                 BAR_MIN
             } else {
@@ -5190,34 +5265,42 @@ fn draw_taskbar(fb: &Framebuffer) {
             bx = bx.saturating_add(w + 4);
         }
     }
-    // Tray: a recessed pill holding the state globe (circle + ring +
-    // meridian + equator), painted inside [width-20, width-4).
-    let gx = tray_x;
-    let cx = fb.width().saturating_sub(12);
-    let cy = (y + TASKBAR_H / 2) as i32;
-    let color = globe_color();
-    unsafe {
-        vector::fill_round(
-            fb,
-            gx as i32,
-            (y + 1) as i32,
-            16,
-            (TASKBAR_H - 2) as i32,
-            4,
-            vector::ALL,
-            BAR_MIN,
-        );
-        vector::fill_circle(fb, cx as i32, cy, 5, color);
-        vector::stroke_ellipse(fb, cx as i32, cy, 5, 5, vector::mix(color, TEXT, 80));
-        vector::stroke_ellipse(fb, cx as i32, cy, 2, 5, vector::mix(color, TEXT, 45));
-        vector::line(
-            fb,
-            cx as i32 - 5,
-            cy,
-            cx as i32 + 5,
-            cy,
-            vector::mix(color, TEXT, 45),
-        );
+    if let Some(clock) = clock {
+        let cx = fb.width().saturating_sub(globe_w + clock_w);
+        tui::draw_text(fb, cx, y, &clock, TEXT, BAR_BG, cx + clock_w);
+    }
+    if settings.network_globe {
+        // Tray: a recessed pill holding the state globe (circle + ring +
+        // meridian + equator), painted inside [width-20, width-4).
+        let gx = fb.width().saturating_sub(20);
+        let cx = fb.width().saturating_sub(12);
+        let cy = (y + TASKBAR_H / 2) as i32;
+        let color = globe_color();
+        // SAFETY: `fb` is the live framebuffer and the vector primitives clamp
+        // every pixel to its bounds.
+        unsafe {
+            vector::fill_round(
+                fb,
+                gx as i32,
+                (y + 1) as i32,
+                16,
+                (TASKBAR_H - 2) as i32,
+                4,
+                vector::ALL,
+                BAR_MIN,
+            );
+            vector::fill_circle(fb, cx as i32, cy, 5, color);
+            vector::stroke_ellipse(fb, cx as i32, cy, 5, 5, vector::mix(color, TEXT, 80));
+            vector::stroke_ellipse(fb, cx as i32, cy, 2, 5, vector::mix(color, TEXT, 45));
+            vector::line(
+                fb,
+                cx as i32 - 5,
+                cy,
+                cx as i32 + 5,
+                cy,
+                vector::mix(color, TEXT, 45),
+            );
+        }
     }
 }
 
@@ -5245,7 +5328,7 @@ fn globe_color() -> Color {
 
 fn draw_window(fb: &Framebuffer, win: &Window) {
     set_surface_clip(fb, win.x, win.y, win.w, win.h);
-    let title_bg = if win.focused { TITLE_ON } else { TITLE_OFF };
+    let title_bg = if win.focused { title_on() } else { TITLE_OFF };
     let title = win_live_title(win);
     let (vx, vy) = (win.x as i32, win.y as i32);
     let (vw, vh) = (win.w as i32, win.h as i32);
@@ -5351,6 +5434,7 @@ fn draw_window(fb: &Framebuffer, win: &Window) {
         WinKind::Network => draw_network(fb, win, max_px),
         WinKind::Tasks => draw_tasks(fb, win, max_px),
         WinKind::Widgets => draw_lab(fb, win, max_px),
+        WinKind::Settings => draw_settings(fb, win, max_px),
         WinKind::Client(_) => draw_client(fb, win),
         WinKind::App(id) => draw_app(fb, win, &mut y, max_px, id),
     }
@@ -5395,10 +5479,10 @@ fn draw_modal(fb: &Framebuffer, kind: WinKind, title: &'static str) {
             TITLE_H as i32,
             WIN_R,
             vector::TOP,
-            TITLE_ON,
+            title_on(),
         );
     }
-    tui::draw_text(fb, x + 6, y + 1, "Confirm", TEXT, TITLE_ON, max);
+    tui::draw_text(fb, x + 6, y + 1, "Confirm", TEXT, title_on(), max);
     let question = format!("Close {}?", win_label(kind, title));
     let mut ly = y + TITLE_H + 8;
     tui::draw_text(fb, x + 12, ly, &question, TEXT, WIN_BG, max);
@@ -5432,7 +5516,7 @@ fn draw_modal(fb: &Framebuffer, kind: WinKind, title: &'static str) {
             DLG_BTN_H as i32,
             4,
             vector::ALL,
-            BAR_ON,
+            bar_on(),
         );
         vector::fill_round(
             fb,
@@ -5445,7 +5529,7 @@ fn draw_modal(fb: &Framebuffer, kind: WinKind, title: &'static str) {
             BTN_BG,
         );
     }
-    modal_btn_label(fb, "OK", x + DLG_OK_X, ry, DLG_OK_W, BAR_ON);
+    modal_btn_label(fb, "OK", x + DLG_OK_X, ry, DLG_OK_W, bar_on());
     modal_btn_label(fb, "Cancel", x + DLG_CANCEL_X, ry, DLG_CANCEL_W, BTN_BG);
 }
 
@@ -5552,9 +5636,9 @@ fn draw_crash_dialog(fb: &Framebuffer) {
     // Over the fault budget only the Terminate plate stays armed; Rollback and
     // Resume are drawn dim so the only actionable path is visually obvious.
     let (rb_bg, rs_bg, tm_bg) = if budget_locked {
-        (BTN_BG, BTN_BG, BAR_ON)
+        (BTN_BG, BTN_BG, bar_on())
     } else {
-        (BAR_ON, BAR_ON, BTN_BG)
+        (bar_on(), bar_on(), BTN_BG)
     };
     unsafe {
         vector::fill_round(
@@ -5585,7 +5669,7 @@ fn draw_crash_dialog(fb: &Framebuffer) {
             CDLG_BTN_H as i32,
             4,
             vector::ALL,
-            BAR_ON,
+            bar_on(),
         );
     }
     modal_btn_label(fb, "Rollback", rx, ry, CDLG_RB_W, rb_bg);
@@ -5625,6 +5709,251 @@ fn text_line(
 ) {
     tui::draw_text(fb, x, *y, s, fg, bg, max_px);
     *y += console::GLYPH_H;
+}
+
+/// Window-local layout of the Desktop Settings body.
+const SET_PAD: usize = 12;
+const SET_SW_W: usize = 56;
+const SET_SW_GAP: usize = 4;
+const SET_WALL_LABEL_Y: usize = 24;
+const SET_WALL_Y: usize = 40;
+const SET_WALL_H: usize = 36;
+const SET_WALL_NAME_Y: usize = 80;
+const SET_ACC_LABEL_Y: usize = 98;
+const SET_ACC_Y: usize = 114;
+const SET_ACC_H: usize = 24;
+const SET_TOG_Y: usize = 150;
+const SET_TOG_ROW: usize = 26;
+const SET_TOG_BOX: usize = 16;
+
+/// Left edge (window-local) of swatch `i` in the wallpaper/accent rows.
+fn set_sw_x(i: usize) -> usize {
+    SET_PAD + i * (SET_SW_W + SET_SW_GAP)
+}
+
+/// Paints a checkbox at absolute `(x, y)`: an accent plate with a light check
+/// when on, a recessed dark plate when off.
+fn draw_settings_check(fb: &Framebuffer, x: usize, y: usize, on: bool) {
+    let fill = if on { title_on() } else { BTN_BG };
+    // SAFETY: `fb` is the live framebuffer and the vector primitives clamp
+    // every pixel to its bounds.
+    unsafe {
+        vector::fill_round(
+            fb,
+            x as i32,
+            y as i32,
+            SET_TOG_BOX as i32,
+            SET_TOG_BOX as i32,
+            3,
+            vector::ALL,
+            fill,
+        );
+        vector::stroke_round(
+            fb,
+            x as i32,
+            y as i32,
+            SET_TOG_BOX as i32,
+            SET_TOG_BOX as i32,
+            3,
+            vector::ALL,
+            if on { fill } else { TEXT_DIM },
+        );
+    }
+    if on {
+        // SAFETY: `fb` is the live framebuffer and `vector::line` clamps every
+        // pixel to its bounds.
+        unsafe {
+            vector::line(
+                fb,
+                x as i32 + 3,
+                y as i32 + 8,
+                x as i32 + 6,
+                y as i32 + 11,
+                TEXT,
+            );
+            vector::line(
+                fb,
+                x as i32 + 6,
+                y as i32 + 11,
+                x as i32 + 13,
+                y as i32 + 4,
+                TEXT,
+            );
+        }
+    }
+}
+
+/// Body of the Desktop Settings window: wallpaper row, accent row and the
+/// three tray/window toggles. Every hit reads the live record, so a change is
+/// visible immediately and persisted by [`gs::set`].
+fn draw_settings(fb: &Framebuffer, win: &Window, max_px: usize) {
+    let s = gs::settings();
+    let x0 = win.x + SET_PAD;
+    tui::draw_text(
+        fb,
+        x0,
+        win.y + SET_WALL_LABEL_Y,
+        "Обои",
+        TEXT,
+        WIN_BG,
+        max_px,
+    );
+    for (i, wall) in gs::Wallpaper::ALL.iter().enumerate() {
+        let x = win.x + set_sw_x(i);
+        let y = win.y + SET_WALL_Y;
+        let selected = *wall == s.wallpaper;
+        // SAFETY: `fb` is the live framebuffer; the swatch rectangle is inside
+        // the settings window and the fill clamps to the surface.
+        unsafe {
+            fb.fill_rect_vgrad(x, y, SET_SW_W, SET_WALL_H, wall.top(), wall.bottom());
+            vector::stroke_round(
+                fb,
+                x as i32,
+                y as i32,
+                SET_SW_W as i32,
+                SET_WALL_H as i32,
+                4,
+                vector::ALL,
+                if selected {
+                    TEXT
+                } else {
+                    vector::mix(WIN_BG, TEXT_DIM, 110)
+                },
+            );
+        }
+        tui::draw_text(
+            fb,
+            x + 2,
+            win.y + SET_WALL_NAME_Y,
+            wall.label(),
+            if selected { TEXT } else { TEXT_DIM },
+            WIN_BG,
+            x + SET_SW_W,
+        );
+    }
+    let accent_label = format!("Акцент · {}", s.accent.label());
+    tui::draw_text(
+        fb,
+        x0,
+        win.y + SET_ACC_LABEL_Y,
+        &accent_label,
+        TEXT,
+        WIN_BG,
+        max_px,
+    );
+    for (i, acc) in gs::Accent::ALL.iter().enumerate() {
+        let x = win.x + set_sw_x(i);
+        let y = win.y + SET_ACC_Y;
+        let selected = *acc == s.accent;
+        // SAFETY: `fb` is the live framebuffer; the swatch rectangle is inside
+        // the settings window and the vector primitives clamp to its bounds.
+        unsafe {
+            vector::fill_round(
+                fb,
+                x as i32,
+                y as i32,
+                SET_SW_W as i32,
+                SET_ACC_H as i32,
+                4,
+                vector::ALL,
+                acc.color(),
+            );
+            vector::stroke_round(
+                fb,
+                x as i32,
+                y as i32,
+                SET_SW_W as i32,
+                SET_ACC_H as i32,
+                4,
+                vector::ALL,
+                if selected { TEXT } else { acc.color() },
+            );
+        }
+    }
+    let toggles = [
+        (s.taskbar_clock, "Часы в трее"),
+        (s.network_globe, "Значок сети"),
+        (s.cascade_windows, "Каскад окон"),
+    ];
+    for (i, (on, label)) in toggles.iter().enumerate() {
+        let y = win.y + SET_TOG_Y + i * SET_TOG_ROW;
+        draw_settings_check(fb, x0, y, *on);
+        tui::draw_text(fb, x0 + SET_TOG_BOX + 8, y, label, TEXT, WIN_BG, max_px);
+    }
+    tui::draw_text(
+        fb,
+        x0,
+        win.y + SET_TOG_Y + 3 * SET_TOG_ROW + 10,
+        "Стрелки: обои ←→, акцент ↑↓. C/G/W: переключатели.",
+        TEXT_DIM,
+        WIN_BG,
+        max_px,
+    );
+}
+
+/// Handles a body click inside the Desktop Settings window. Returns `true`
+/// when the click hit a swatch or toggle row.
+fn settings_click(win: &Window, x: usize, y: usize) -> bool {
+    let mut s = gs::settings();
+    for i in 0..gs::Wallpaper::ALL.len() {
+        let sx = win.x + set_sw_x(i);
+        let sy = win.y + SET_WALL_Y;
+        if x >= sx && x < sx + SET_SW_W && y >= sy && y < sy + SET_WALL_H {
+            s.wallpaper = gs::Wallpaper::ALL[i];
+            gs::set(s);
+            dirty_all();
+            return true;
+        }
+    }
+    for i in 0..gs::Accent::ALL.len() {
+        let sx = win.x + set_sw_x(i);
+        let sy = win.y + SET_ACC_Y;
+        if x >= sx && x < sx + SET_SW_W && y >= sy && y < sy + SET_ACC_H {
+            s.accent = gs::Accent::ALL[i];
+            gs::set(s);
+            dirty_all();
+            return true;
+        }
+    }
+    for i in 0..3 {
+        let ry = win.y + SET_TOG_Y + i * SET_TOG_ROW;
+        let left = win.x + SET_PAD;
+        let right = win.x + win.w.saturating_sub(SET_PAD);
+        if x >= left && x < right && y >= ry && y < ry + SET_TOG_ROW {
+            match i {
+                0 => s.taskbar_clock = !s.taskbar_clock,
+                1 => s.network_globe = !s.network_globe,
+                _ => s.cascade_windows = !s.cascade_windows,
+            }
+            gs::set(s);
+            dirty_all();
+            return true;
+        }
+    }
+    false
+}
+
+/// Keyboard shortcuts of the focused Desktop Settings window: arrows cycle
+/// wallpaper/accent, `C`/`G`/`W` toggle the tray clock, the network globe and
+/// window cascading. Returns `true` when consumed.
+fn settings_key(sc: u8) -> bool {
+    if focused_kind() != Some(WinKind::Settings) {
+        return false;
+    }
+    let mut s = gs::settings();
+    match sc {
+        0x4B => s.wallpaper = gs::Wallpaper::from_index((s.wallpaper.index() + 6) % 7),
+        0x4D => s.wallpaper = gs::Wallpaper::from_index((s.wallpaper.index() + 1) % 7),
+        0x48 => s.accent = gs::Accent::from_index((s.accent.index() + 6) % 7),
+        0x50 => s.accent = gs::Accent::from_index((s.accent.index() + 1) % 7),
+        0x2E => s.taskbar_clock = !s.taskbar_clock,
+        0x22 => s.network_globe = !s.network_globe,
+        0x11 => s.cascade_windows = !s.cascade_windows,
+        _ => return false,
+    }
+    gs::set(s);
+    dirty_all();
+    true
 }
 
 fn draw_welcome(fb: &Framebuffer, win: &Window, y: &mut usize, max_px: usize) {
@@ -5867,7 +6196,7 @@ fn draw_store(fb: &Framebuffer, win: &Window, max_px: usize) {
     for (i, &id) in STORE_IDS.iter().enumerate() {
         let row_y = win.y + APP_ROW_Y + i * APP_ROW_H;
         let (bg, fg) = if i == sel {
-            (BAR_ON, TEXT)
+            (bar_on(), TEXT)
         } else {
             (WIN_BG, TEXT_DIM)
         };
@@ -5938,7 +6267,7 @@ fn draw_files(fb: &Framebuffer, win: &Window, max_px: usize) {
     for (i, name) in FILE_ROWS.iter().enumerate() {
         let row_y = win.y + APP_ROW_Y + i * APP_ROW_H;
         let (bg, fg) = if i == sel {
-            (BAR_ON, TEXT)
+            (bar_on(), TEXT)
         } else {
             (WIN_BG, TEXT_DIM)
         };
@@ -5972,7 +6301,7 @@ fn draw_editor(fb: &Framebuffer, win: &Window, max_px: usize) {
     let active = unsafe { EDITOR_ROW as usize };
     for row in 0..EDITOR_ROWS {
         let row_y = win.y + APP_ROW_Y + row * APP_ROW_H;
-        let bg = if row == active { BAR_ON } else { WIN_BG };
+        let bg = if row == active { bar_on() } else { WIN_BG };
         unsafe {
             fb.fill_rect(win.x + 4, row_y, win.w.saturating_sub(8), APP_ROW_H - 1, bg);
         }
@@ -6407,9 +6736,9 @@ fn draw_lab_list(
         let ry = ay + 1 + r * MENU_ROW_H;
         let bg = if idx == sel {
             if focused {
-                BAR_ON
+                bar_on()
             } else {
-                vector::mix(NET_BOX_BG, BAR_ON, 128)
+                vector::mix(NET_BOX_BG, bar_on(), 128)
             }
         } else {
             NET_BOX_BG
@@ -6450,7 +6779,7 @@ fn draw_lab_scrollbar(fb: &Framebuffer, ax: usize, ay: usize, h: usize, list_id:
         .checked_div(max_scroll)
         .unwrap_or(0);
     unsafe {
-        fb.fill_rect(ax + 2, ay + 1 + pos, SCROLLBAR_W - 4, thumb, BAR_ON);
+        fb.fill_rect(ax + 2, ay + 1 + pos, SCROLLBAR_W - 4, thumb, bar_on());
     }
 }
 

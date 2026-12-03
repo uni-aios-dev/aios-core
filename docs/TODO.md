@@ -26,6 +26,12 @@
       GUI entered from `idle_loop()` at boot: dark desktop, bottom taskbar with
       `☰ Пуск`, sorted/searchable Start, taskbar buttons for open windows,
       `F1`-`F9` functions and `F10`-`F12` window controls; kernel TUI is a fallback
+- [x] Native kernel desktop settings (v2.84.0) — `WinKind::Settings` window with
+      seven wallpaper and seven accent presets plus taskbar-clock / network-globe
+      / cascade toggles; live wallpaper, title-bar and taskbar colours; mouse and
+      keyboard (`←/→`, `↑/↓`, `C`/`G`/`W`) control; self-validating CMOS record
+      (`gui_settings.rs`, bytes `0x7B..=0x7E`) that survives a reboot on real
+      hardware
 - [x] Cyrillic framebuffer glyphs and Unicode-aware text helpers — Russian Start,
       taskbar, titles and text fields; ↑/↓/Enter/Esc/Win navigation of Start
 - [x] One-GUI policy — host TUIs no longer spawn `aios-gui`; the legacy

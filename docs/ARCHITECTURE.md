@@ -2405,11 +2405,31 @@ match on the bound local port and require the reply to come from the connected p
     through `focus_window`, and both log `no selection` / `<label>
     gone` when `TASK_SEL` is stale; `task_key` maps `Enter` on the
     focused Tasks window onto `task_switch`. `kind_rank`/`taskbar_slots`
-    place `Tasks` at rank 5 (clients 6+id) so the list mirrors the task
-    bar, and `spawn()` logs `[gui] open <label>` for every window.
-    Proof lines: `[gui] open Task Manager`, `[gui] tasks select
+    place `Tasks` at rank 5, `Settings` at rank 7 (clients 8+id) so the list
+    mirrors the task bar, and `spawn()` logs `[gui] open <label>` for every
+    window. Proof lines: `[gui] open Task Manager`, `[gui] tasks select
     <label>`, `[gui] tasks end <label>`, `[gui] tasks switch <label>`,
     `[gui] widget Task Manager/End Task|Switch To click`.
+    Since v2.84.0 the desktop also has a **Desktop Settings** window
+    (`WinKind::Settings`, Start entry `Desktop Settings`, 440×320): a row of
+    seven wallpaper gradient swatches, a row of seven accent swatches and
+    three toggles (task-bar clock, network globe, window cascade). The model
+    lives in `gui_settings.rs`: `Wallpaper`/`Accent` presets,
+    `DesktopSettings`, and the persisted record packed into the spare CMOS
+    user bytes `0x7B..=0x7E` (magic `0xD5` + packed wallpaper/accent + flag
+    byte + checksum) right after the network block `0x40..=0x7A`.
+    `gs::init()` loads the record once from [`gui::enter`], and every colour
+    helper (`desk_top`/`desk_bottom`/`title_on`/`bar_on`) reads the live
+    record, so a click repaints the wallpaper, title bars, Start button,
+    selection plates and tray on the next frame without a reboot.
+    `settings_click` maps swatch/toggle rectangles, `settings_key` maps
+    arrows (wallpaper left/right, accent up/down) and `C`/`G`/`W`
+    (clock/globe/cascade); `draw_taskbar` reserves tray width for the
+    optional `HH:MM:SS` uptime clock and honours `network_globe` in
+    `hit_globe`, while `spawn` honours `cascade_windows`. Every change logs
+    `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B` and
+    writes CMOS; boot logs `[gui] settings loaded from cmos` or
+    `[gui] settings defaults (no valid cmos)`.
     Since v2.47.0 the widget layer is generic and interactive: `Widget::Button`
     is joined by `TextField`, `List`, `Scrollbar` and `Menu`, every variant
     exposing a window-local box through `widget_rect` so `widget_index_at`

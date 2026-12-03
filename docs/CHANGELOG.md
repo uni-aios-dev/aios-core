@@ -1,5 +1,33 @@
 # AIOS Development Log
 
+## Unreleased — native kernel desktop settings (2026-12-03)
+
+### Added
+- `aios-kernel/src/gui_settings.rs`: persisted desktop-settings model for the
+  bare-metal GUI — `Wallpaper` and `Accent` preset enums, `DesktopSettings`
+  (`taskbar_clock`, `network_globe`, `cascade_windows`), live
+  `settings()`/`set()`/`init()` accessors, and a self-validating record packed
+  into the spare CMOS user bytes `0x7B..=0x7E` (magic `0xD5`, packed
+  wallpaper/accent, flag byte, XOR checksum) right after the network block
+  `0x40..=0x7A`. Includes pack/unpack unit tests.
+- `aios-kernel/src/gui.rs`: `WinKind::Settings` Desktop Settings window (Start
+  entry `Desktop Settings`, 440×320) with seven wallpaper swatches, seven accent
+  swatches and three toggles; `settings_click`/`settings_key` input
+  (mouse, arrows, `C`/`G`/`W`); live colour helpers and task-bar clock.
+
+### Changed
+- `aios-kernel/src/gui.rs`: `DESK_TOP`/`DESK_BOT`/`TITLE_ON`/`BAR_ON`
+  constants became live `desk_top()`/`desk_bottom()`/`title_on()`/`bar_on()`
+  reads, so wallpaper/accent changes repaint the desktop without a restart;
+  `gs::init()` runs on `enter()`; `kind_rank` puts Settings at rank 7 (clients
+  8+id); `spawn` honours `cascade_windows`; `draw_taskbar`/`hit_taskbar` reserve
+  room for the optional uptime clock and `hit_globe` honours `network_globe`.
+- `aios-kernel/src/main.rs`: register `mod gui_settings`.
+
+### Verification
+- `cargo fmt --all`, `cargo build --target x86_64-unknown-none` and
+  `cargo clippy --target x86_64-unknown-none` pass with zero warnings.
+
 ## Unreleased — persisted desktop settings (2026-12-03)
 
 ### Added

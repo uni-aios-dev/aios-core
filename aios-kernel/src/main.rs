@@ -16,6 +16,7 @@ mod font8x8;
 mod framebuffer;
 mod gdt;
 mod gui;
+mod gui_settings;
 mod heap;
 mod idt;
 mod interrupts;

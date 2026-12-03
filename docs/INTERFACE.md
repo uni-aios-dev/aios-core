@@ -1322,6 +1322,9 @@ focused) returns to the console/TUI.
     checkboxes (`Auto-connect` / `Persist config`) and two radio buttons
     (`DHCP` / `Static`)
     (open via the *Widgets* icon; see the v2.47.0, v2.63.0 and v2.64.0 sections below).
+  - *Desktop Settings* — wallpaper and accent swatches plus tray/window
+    toggles (open via the *Desktop Settings* Start entry; see the v2.84.0
+    section below).
 - **Input**:
   - Mouse: click an icon to open (or focus) that window; click a window body or
     task-bar button to focus; drag a title bar to move (clamped to the bounds);
@@ -1434,6 +1437,19 @@ focused) returns to the console/TUI.
   The actions reuse the mouse paths, so the same serial proof lines appear:
   `[gui] maximize|restore … -> WxH`, `[gui] minimize …`, `[gui] close …`,
   `[gui] focus …`. A hotkey with no focused window does nothing.
+- **Desktop Settings (v2.84.0)**: the Start entry `Desktop Settings` opens a
+  440×320 window with seven wallpaper gradient swatches, seven accent
+  swatches and three toggles — `Часы в трее` (uptime clock), `Значок сети`
+  (network globe) and `Каскад окон` (new-window cascade). Click a swatch to
+  apply it; click a toggle row to flip it. With the window focused, `←`/`→`
+  cycle the wallpaper, `↑`/`↓` cycle the accent and `C`/`G`/`W` toggle the
+  clock, globe and cascade. Every change applies on the next frame (desktop
+  wash, title bars, Start button, selection plates, task-bar tray) and is
+  persisted to the spare CMOS user bytes `0x7B..=0x7E`, so it survives a
+  reboot on real hardware. QEMU CMOS is process-volatile (same limitation as
+  network settings). Proof lines: `[gui] settings wallpaper=N accent=N
+  clock=B globe=B cascade=B`; boot logs `[gui] settings loaded from cmos` or
+  `[gui] settings defaults (no valid cmos)`.
 - **Close confirmation dialog (v2.38.30)**: closing a window that still
   contains typed text (Esc, the `X` button or `F4`) opens a modal `Confirm`
   dialog centered on the desktop — `Close <label>?`, a

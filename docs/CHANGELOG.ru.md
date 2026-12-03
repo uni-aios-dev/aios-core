@@ -1,5 +1,35 @@
 # Журнал разработки AIOS
 
+## Unreleased — настройки рабочего стола в нативном ядре (2026-12-03)
+
+### Добавлено
+- `aios-kernel/src/gui_settings.rs`: сохраняемая модель настроек рабочего стола
+  для bare-metal GUI — перечисления пресетов `Wallpaper` и `Accent`,
+  `DesktopSettings` (`taskbar_clock`, `network_globe`, `cascade_windows`),
+  живые аксессоры `settings()`/`set()`/`init()` и самопроверяемая запись,
+  упакованная в свободные байты пользовательского CMOS `0x7B..=0x7E` (магия
+  `0xD5`, упакованные обои/акцент, байт флагов, XOR-контрольная сумма) сразу
+  после сетевого блока `0x40..=0x7A`. Включены unit-тесты pack/unpack.
+- `aios-kernel/src/gui.rs`: окно `WinKind::Settings` Desktop Settings (пункт
+  «Пуска» `Desktop Settings`, 440×320) с семью образцами обоев, семью
+  образцами акцента и тремя переключателями; ввод
+  `settings_click`/`settings_key` (мышь, стрелки, `C`/`G`/`W`); живые
+  цветовые помощники и часы на панели задач.
+
+### Изменено
+- `aios-kernel/src/gui.rs`: константы `DESK_TOP`/`DESK_BOT`/`TITLE_ON`/`BAR_ON`
+  стали живыми чтениями `desk_top()`/`desk_bottom()`/`title_on()`/`bar_on()`,
+  поэтому смена обоев/акцента перерисовывает рабочий стол без перезапуска;
+  `gs::init()` вызывается в `enter()`; `kind_rank` ставит Settings на ранг 7
+  (клиенты 8+id); `spawn` учитывает `cascade_windows`;
+  `draw_taskbar`/`hit_taskbar` резервируют место под необязательные часы
+  uptime, а `hit_globe` учитывает `network_globe`.
+- `aios-kernel/src/main.rs`: зарегистрирован `mod gui_settings`.
+
+### Проверка
+- `cargo fmt --all`, `cargo build --target x86_64-unknown-none` и
+  `cargo clippy --target x86_64-unknown-none` проходят без предупреждений.
+
 ## Unreleased — сохраняемые настройки рабочего стола (2026-12-03)
 
 ### Добавлено

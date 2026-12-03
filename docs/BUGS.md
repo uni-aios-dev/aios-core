@@ -1,5 +1,20 @@
 # AIOS Known Bugs & Workarounds
 
+## NOTE (2026-12-03): native kernel desktop settings — CMOS persistence limits
+
+- **Status:** no new defects; the Settings window applies changes live and the
+  record is self-validating (bad magic/checksum falls back to defaults).
+- **Limitation 1:** QEMU CMOS is process-volatile, so a settings change is lost
+  when the QEMU run exits (same limitation as network settings). Real hardware
+  retains the bytes in the RTC/CMOS user bank.
+- **Limitation 2:** the kernel window offers seven fixed wallpaper gradients and
+  seven accent presets; there is no custom colour picker or image wallpaper.
+- **Limitation 3:** the task-bar clock is uptime (`HH:MM:SS` since boot), not a
+  wall-clock time; the kernel has no RTC read path in the desktop renderer.
+- **Workaround:** a corrupt or unwanted record boots with defaults; clear CMOS
+  (or overwrite `0x7B..=0x7E`) to reset. Out-of-range preset indices are
+  rejected by `unpack`, never indexed.
+
 ## NOTE (2026-12-03): desktop settings — no new defects, two known limitations
 
 - **Status:** no new bugs introduced by the persisted Desktop Settings work.

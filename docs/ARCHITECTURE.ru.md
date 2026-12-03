@@ -2419,12 +2419,32 @@ AIOS грузится на голом железе без Linux, Windows и ст
     поднимает через `focus_window`, оба логируют `no selection` /
     `<label> gone`, когда `TASK_SEL` устарел; `task_key` маппит `Enter`
     на сфокусированном Tasks-окне в `task_switch`.
-    `kind_rank`/`taskbar_slots` ставят `Tasks` на ранг 5 (клиенты 6+id),
-    так что список зеркалит панель задач, а `spawn()` логирует
-    `[gui] open <label>` для каждого окна. Доказательные строки:
+    `kind_rank`/`taskbar_slots` ставят `Tasks` на ранг 5, `Settings` — на
+    ранг 7 (клиенты 8+id), так что список зеркалит панель задач, а `spawn()`
+    логирует `[gui] open <label>` для каждого окна. Доказательные строки:
     `[gui] open Task Manager`, `[gui] tasks select <label>`,
     `[gui] tasks end <label>`, `[gui] tasks switch <label>`,
     `[gui] widget Task Manager/End Task|Switch To click`.
+    С v2.84.0 на рабочем столе есть окно **Desktop Settings**
+    (`WinKind::Settings`, пункт «Пуск» `Desktop Settings`, 440×320): ряд из
+    семи градиентных образцов обоев, ряд из семи образцов акцента и три
+    переключателя (часы в трее, значок сети, каскад окон). Модель живёт в
+    `gui_settings.rs`: пресеты `Wallpaper`/`Accent`, `DesktopSettings` и
+    сохраняемая запись, упакованная в свободные байты пользовательского CMOS
+    `0x7B..=0x7E` (магия `0xD5` + упакованные обои/акцент + байт флагов +
+    контрольная сумма) сразу после сетевого блока `0x40..=0x7A`.
+    `gs::init()` один раз загружает запись из [`gui::enter`], а каждый
+    цветовой помощник (`desk_top`/`desk_bottom`/`title_on`/`bar_on`) читает
+    живую запись, поэтому клик перерисовывает обои, заголовки, кнопку
+    «Пуск», пластины выделения и трей на следующем кадре без перезагрузки.
+    `settings_click` отображает прямоугольники образцов и переключателей,
+    `settings_key` — стрелки (обои влево/вправо, акцент вверх/вниз) и
+    `C`/`G`/`W` (часы/глобус/каскад); `draw_taskbar` резервирует место в трее
+    под необязательные часы `HH:MM:SS` и учитывает `network_globe` в
+    `hit_globe`, а `spawn` учитывает `cascade_windows`. Каждое изменение
+    логирует `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B`
+    и пишет в CMOS; загрузка логирует `[gui] settings loaded from cmos` или
+    `[gui] settings defaults (no valid cmos)`.
     С v2.47.0 слой виджетов стал обобщённым и интерактивным: к `Widget::Button`
     добавились `TextField`, `List`, `Scrollbar` и `Menu`, причём каждый вариант
     отдаёт оконно-локальный бокс через `widget_rect`, поэтому `widget_index_at`
