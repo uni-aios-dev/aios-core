@@ -52,7 +52,8 @@
 - [x] Phase 13: Persistent DB (redb), CLI Shell, storage detection, RT scheduler, stress tests
 - [x] Phase 14: Multi-Binary Compatibility (`aios-exec-compat`) — POSIX/Win32 translation, dependency healing, sandbox compat
 - [x] GUI Desktop Shell (`aios-gui`) — egui/eframe native window, Start menu, function windows, taskbar, dark theme, keyboard navigation
-- [x] GUI Start menu & shared program catalog — `src/desktop.rs` (`DesktopApp`, `StartAction`, `StartEntry`, `DesktopState`/`DesktopWindow`) and `src/voice.rs` (`Program`, `ProgramAction`, `PROGRAMS`, `programs()`, `run_program()`); sorted, searchable entries, real `Обновить всё` / `Приостановить всё` actions, 33 passing tests
+- [x] GUI Start menu & shared program catalog — `src/desktop.rs` (`DesktopApp`, `StartAction`, `StartEntry`, `DesktopState`/`DesktopWindow`) and `src/voice.rs` (`Program`, `ProgramAction`, `PROGRAMS`, `programs()`, `run_program()`); sorted, searchable entries, real `Обновить всё` / `Приостановить всё` actions, 41 passing tests
+- [x] Persisted desktop settings (`aios-gui`) — `src/desktop_settings.rs` (`DesktopSettings`, `Wallpaper`, JSON load/save/session), `src/tabs/settings.rs` Settings window (`F11`, taskbar `⚙`, Start `Настройки`); live wallpaper/accent/zoom/tray/icon/window controls, explicit + exit autosave at `<AIOS_DATA_DIR>/desktop_settings.json`
 - [x] Interface Documentation (`docs/INTERFACE.md`) — full GUI/TUI usage guide, bilingual
 - [x] Scheduler Real OS Threads — `RealThread`, `TerminateFlag`, `SuspendFlag`, cooperative kill/suspend
 - [x] BlockExecutor — WASM block execution bridge between `BlockRegistry` + `WasmSandbox`

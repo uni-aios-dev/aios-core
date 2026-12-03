@@ -1,5 +1,17 @@
 # AIOS Known Bugs & Workarounds
 
+## NOTE (2026-12-03): desktop settings — no new defects, two known limitations
+
+- **Status:** no new bugs introduced by the persisted Desktop Settings work.
+- **Limitation 1:** the taskbar clock uses `chrono::Local`, so it follows the host
+  time zone; there is no per-setting time-zone override.
+- **Limitation 2:** "remember open windows" saves the window list, not the exact
+  per-window geometry. Restored windows reopen at the default cascade positions.
+- **Workaround:** disable "remember windows" in Desktop Settings if restored
+  windows are unwanted; reset the whole file with `↺ Сбросить всё`, or delete
+  `<AIOS_DATA_DIR>/desktop_settings.json` / `desktop_session.json`. Hand-edited
+  out-of-range scales are clamped on load.
+
 ## FIXED (2026-12-01): voice settings language values mismatched between Studio and API
 
 - Symptom: Studio Assistant settings sent `stt.language` / `generation.language`

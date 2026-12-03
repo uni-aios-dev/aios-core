@@ -37,6 +37,7 @@ egui = { workspace = true }
 eframe = { workspace = true }
 cpal = "0.15"
 hound = "3.5"
+chrono = "0.4"
 
 [[bin]]
 name = "aios-gui"

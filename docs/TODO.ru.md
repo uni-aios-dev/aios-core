@@ -52,7 +52,8 @@
 - [x] Фаза 13: Persistent DB (redb), CLI Shell, определение хранилища, RT-планировщик, стресс-тесты
 - [x] Фаза 14: Мультибинарная совместимость (`aios-exec-compat`) — POSIX/Win32 трансляция, исцеление зависимостей, совместимость песочницы
 - [x] Рабочий стол GUI (`aios-gui`) — нативное окно egui/eframe, меню «Пуск», окна функций, панель задач, тёмная тема, навигация клавиатурой
-- [x] Меню «Пуск» GUI и общий каталог программ — `src/desktop.rs` (`DesktopApp`, `StartAction`, `StartEntry`, `DesktopState`/`DesktopWindow`) и `src/voice.rs` (`Program`, `ProgramAction`, `PROGRAMS`, `programs()`, `run_program()`); отсортированные пункты с поиском, настоящие действия `Обновить всё` / `Приостановить всё`, 33 проходящих теста
+- [x] Меню «Пуск» GUI и общий каталог программ — `src/desktop.rs` (`DesktopApp`, `StartAction`, `StartEntry`, `DesktopState`/`DesktopWindow`) и `src/voice.rs` (`Program`, `ProgramAction`, `PROGRAMS`, `programs()`, `run_program()`); отсортированные пункты с поиском, настоящие действия `Обновить всё` / `Приостановить всё`, 41 проходящий тест
+- [x] Сохраняемые настройки рабочего стола (`aios-gui`) — `src/desktop_settings.rs` (`DesktopSettings`, `Wallpaper`, JSON загрузка/сохранение/сессия), окно настроек `src/tabs/settings.rs` (`F11`, `⚙` на панели задач, «Пуск» → `Настройки`); живые обои/акцент/масштаб/трай/значки/окна, явное сохранение и автосохранение при выходе в `<AIOS_DATA_DIR>/desktop_settings.json`
 - [x] Документация интерфейса (`docs/INTERFACE.md`) — полное руководство по GUI/TUI, двуязычное
 - [x] Реальные ОС-потоки планировщика — `RealThread`, `TerminateFlag`, `SuspendFlag`, кооперативное завершение/приостановка
 - [x] BlockExecutor — мост выполнения WASM-блоков между `BlockRegistry` + `WasmSandbox`

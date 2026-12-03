@@ -122,6 +122,27 @@ window.__aiosWeb3Resolve(id, ok, value) ──────► resolve/reject Pro
               personal_sign / смена сети возвращают 32000 / 4902
 ```
 
+---
+
+Поток настроек рабочего стола (хостовый `aios-gui`):
+
+```
+main() ──► AiosApp::default() ──► desktop_startup()                [src/main.rs, src/app.rs]
+        │                          ├─ desktop_settings::load()     [src/desktop_settings.rs]
+        │                          │    <AIOS_DATA_DIR>/desktop_settings.json
+        │                          ├─ AiosTheme::from_settings()   [src/theme.rs]
+        │                          └─ desktop_load_session()        [<AIOS_DATA_DIR>/desktop_session.json]
+        ▼
+F11 / ⚙ / «Пуск» → "Настройки" ──► DesktopApp::Settings ──► tabs::settings::show()  [src/tabs/settings.rs]
+        │                                                   │
+        │   правка виджетов ──► desktop_settings_edited() ──┘
+        │                      ├─ DesktopSettings::normalize()
+        │                      ├─ AiosTheme::from_settings() + ctx.set_zoom_factor()
+        │                      └─ рендер градиента, значков, групп трая
+        ├─ "💾 Сохранить" ──► desktop_save_settings() ──► desktop_settings::save()
+        └─ Drop ──► автосохранение несохранённых настроек + desktop_save_session()
+```
+
 ## 4. Крейты фундамента
 
 ### 4.1 `aios-core` — типы, протокол, крипто, fault, ФС, секреты (11 файлов · ~1,4 тыс. строк · 39 тестов)
@@ -436,7 +457,7 @@ window.__aiosWeb3Resolve(id, ok, value) ──────► resolve/reject Pro
 |---|---|---|
 | `aios` (kernel TUI, 8 файлов · ~5,8 тыс. строк · 56 тестов) | Единый системный бинарник | Вкладки: System&HW / Blocks&Svc / AI Console / Studio Bridge / Network&Store / Web / Shell; `--safe-mode`, `--daemon`; хоткеи `b/B`, `n`, `K`, `l/L`, `W` (уведомление о GUI), `F10` (повторный probes HW); shell-команды кластера |
 | `aios-tui` (10 файлов · ~6,1 тыс. строк · 81 тест) | Отдельная панель управления | `fetch/search/open`, `net get/set/reset`, полный набор `store`, watchdog-shell |
-| `aios-gui` (22 файла · ~5,9 тыс. строк · 34 теста) | egui desktop shell | Start menu, окна, taskbar, тёмная тема, голосовой запуск программ (`desktop.rs`, `voice.rs`), страница проверки медиа браузера (`tabs/media_test.html`, `open_media_test_page`); с v2.81 — legacy reference tooling |
+| `aios-gui` (25 файлов · ~6,9 тыс. строк · 41 тест) | egui desktop shell | Start menu, окна, taskbar, производная от акцента тёмная тема, голосовой запуск программ (`desktop.rs`, `voice.rs`), сохраняемые Настройки рабочего стола (`desktop_settings.rs`, `tabs/settings.rs`, `F11`), страница проверки медиа браузера (`tabs/media_test.html`, `open_media_test_page`); с v2.81 — legacy reference tooling |
 | `aios-daemon` (`aiosd`, 1 файл · 169 строк) | Headless Docker/сервер | Загрузочные блоки, поток сердцебиений, периодическая запись в redb |
 | `aios-studio` (SPA) | Веб-панель через bridge | Командная палитра, WS-график телеметрии, центр безопасности |
 | `aios-init` (отдельный, статический musl) | PID 1 для initramfs | Монтирование VFS, супервизор блоков (3 рестарта), зомби, спасательная оболочка |

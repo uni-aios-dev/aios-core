@@ -120,6 +120,27 @@ embedded Boa: window.__aiosWeb3Invoke() ──────► read-only subset o
               personal_sign / chain switching return 32000 / 4902
 ```
 
+---
+
+Desktop Settings flow (host `aios-gui`):
+
+```
+main() ──► AiosApp::default() ──► desktop_startup()                [src/main.rs, src/app.rs]
+        │                          ├─ desktop_settings::load()     [src/desktop_settings.rs]
+        │                          │    <AIOS_DATA_DIR>/desktop_settings.json
+        │                          ├─ AiosTheme::from_settings()   [src/theme.rs]
+        │                          └─ desktop_load_session()        [<AIOS_DATA_DIR>/desktop_session.json]
+        ▼
+F11 / ⚙ / Start "Настройки" ──► DesktopApp::Settings ──► tabs::settings::show()  [src/tabs/settings.rs]
+        │                                                   │
+        │   edit widgets ──► desktop_settings_edited() ─────┘
+        │                      ├─ DesktopSettings::normalize()
+        │                      ├─ AiosTheme::from_settings() + ctx.set_zoom_factor()
+        │                      └─ render wallpaper mesh, icons, tray groups
+        ├─ "💾 Сохранить" ──► desktop_save_settings() ──► desktop_settings::save()
+        └─ Drop ──► autosave unsaved settings + desktop_save_session()
+```
+
 ## 4. Foundation Crates
 
 ### 4.1 `aios-core` — types, protocol, crypto, faults, filesystem, secrets (11 files · ~1.4k lines · 39 tests)
@@ -434,7 +455,7 @@ Core types: `BridgeContext` (builders `with_blocks_dir`, `with_signup`, `with_au
 |---|---|---|
 | `aios` (kernel TUI, 8 files · ~5.8k lines · 56 tests) | Unified system binary | Tabs: System&HW / Blocks&Svc / AI Console / Studio Bridge / Network&Store / Web / Shell; `--safe-mode`, `--daemon`; hotkeys `b/B`, `n`, `K`, `l/L`, `W` (GUI notice), `F10` (re-probe HW); cluster shell commands |
 | `aios-tui` (10 files · ~6.1k lines · 81 tests) | Standalone dashboard | `fetch/search/open`, `net get/set/reset`, full `store` family, watchdog shell fallback |
-| `aios-gui` (22 files · ~5.9k lines · 34 tests) | egui desktop shell | Start menu, windows, taskbar, dark theme, voice/program launcher (`desktop.rs`, `voice.rs`), browser media test page (`tabs/media_test.html`, `open_media_test_page`); legacy reference tooling since v2.81 |
+| `aios-gui` (25 files · ~6.9k lines · 41 tests) | egui desktop shell | Start menu, windows, taskbar, accent-derived dark theme, voice/program launcher (`desktop.rs`, `voice.rs`), persisted Desktop Settings (`desktop_settings.rs`, `tabs/settings.rs`, `F11`), browser media test page (`tabs/media_test.html`, `open_media_test_page`); legacy reference tooling since v2.81 |
 | `aios-daemon` (`aiosd`, 1 file · 169 lines) | Headless Docker/server mode | Boot blocks, heartbeat thread, periodic redb persistence |
 | `aios-studio` (SPA) | Web dashboard served by bridge | Command palette, WS telemetry chart, security center |
 | `aios-init` (standalone, musl static) | PID 1 for initramfs | VFS mounts, block supervisor (3 restarts), zombie reaping, rescue shell |

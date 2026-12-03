@@ -3,7 +3,7 @@
 use crate::voice;
 
 /// A built-in GUI function that can be opened as a desktop window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DesktopApp {
     /// Live system metrics and process controls.
     Dashboard,
@@ -25,6 +25,8 @@ pub enum DesktopApp {
     Files,
     /// Hardware and driver provisioning.
     Hardware,
+    /// Desktop appearance and behavior settings.
+    Settings,
 }
 
 impl DesktopApp {
@@ -41,6 +43,41 @@ impl DesktopApp {
             Self::Wallet => "Web3 Wallet",
             Self::Files => "Files",
             Self::Hardware => "Hardware & Drivers",
+            Self::Settings => "Настройки рабочего стола",
+        }
+    }
+
+    /// Compact label and emoji used by desktop shortcuts.
+    pub const fn icon(self) -> &'static str {
+        match self {
+            Self::Dashboard => "\u{1f4ca}",
+            Self::Blocks => "\u{1f9e9}",
+            Self::AiStudio => "\u{1f916}",
+            Self::Store => "\u{1f6cd}",
+            Self::Network => "\u{1f310}",
+            Self::Deps => "\u{1f578}",
+            Self::Browser => "\u{1f9ed}",
+            Self::Wallet => "\u{1fa99}",
+            Self::Files => "\u{1f4c1}",
+            Self::Hardware => "\u{1f5a5}",
+            Self::Settings => "\u{2699}",
+        }
+    }
+
+    /// Short name placed under a desktop shortcut icon.
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::Dashboard => "Dashboard",
+            Self::Blocks => "Blocks",
+            Self::AiStudio => "AI Studio",
+            Self::Store => "Store",
+            Self::Network => "Network",
+            Self::Deps => "Dependencies",
+            Self::Browser => "Browser",
+            Self::Wallet => "Wallet",
+            Self::Files => "Files",
+            Self::Hardware => "Hardware",
+            Self::Settings => "Settings",
         }
     }
 
@@ -57,6 +94,7 @@ impl DesktopApp {
             Self::Wallet => "F10",
             Self::Files => "F8",
             Self::Hardware => "F9",
+            Self::Settings => "F11",
         }
     }
 
@@ -73,7 +111,7 @@ impl DesktopApp {
         #[cfg(feature = "webview")]
         apps.push(Self::Browser);
         apps.push(Self::Wallet);
-        apps.extend([Self::Files, Self::Hardware]);
+        apps.extend([Self::Files, Self::Hardware, Self::Settings]);
         apps
     }
 
@@ -90,6 +128,7 @@ impl DesktopApp {
             egui::Key::F8 => Some(Self::Files),
             egui::Key::F9 => Some(Self::Hardware),
             egui::Key::F10 => Some(Self::Wallet),
+            egui::Key::F11 => Some(Self::Settings),
             _ => None,
         }
     }
@@ -132,7 +171,11 @@ pub fn start_entries() -> Vec<StartEntry> {
 
     entries.extend(voice::programs().iter().map(|program| StartEntry {
         title: program.title.to_string(),
-        subtitle: "Программа".to_string(),
+        subtitle: if program.title == "Настройки" {
+            "Рабочий стол · AIOS".to_string()
+        } else {
+            "Программа".to_string()
+        },
         action: StartAction::RunProgram(program.title),
     }));
 
@@ -292,6 +335,34 @@ mod tests {
         state.close(files_id);
         assert_eq!(state.windows.len(), 1);
         assert_eq!(state.focused_app(), Some(DesktopApp::Blocks));
+    }
+
+    #[test]
+    fn settings_window_is_reachable_from_start_and_f11() {
+        assert!(DesktopApp::all().contains(&DesktopApp::Settings));
+        assert_eq!(
+            DesktopApp::from_key(egui::Key::F11),
+            Some(DesktopApp::Settings)
+        );
+        assert_eq!(DesktopApp::Settings.shortcut(), "F11");
+    }
+
+    #[test]
+    fn every_app_has_distinct_icon_and_short_label() {
+        let mut icons = Vec::new();
+        let mut labels = Vec::new();
+        for app in DesktopApp::all() {
+            assert!(!app.icon().is_empty());
+            assert!(!app.short_label().is_empty());
+            icons.push(app.icon());
+            labels.push(app.short_label());
+        }
+        icons.sort_unstable();
+        icons.dedup();
+        labels.sort_unstable();
+        labels.dedup();
+        assert_eq!(icons.len(), DesktopApp::all().len());
+        assert_eq!(labels.len(), DesktopApp::all().len());
     }
 
     #[cfg(not(feature = "webview"))]

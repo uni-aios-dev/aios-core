@@ -1,5 +1,23 @@
 # AIOS Development Log
 
+## Unreleased — persisted desktop settings (2026-12-03)
+
+### Added
+- `aios-gui/src/desktop_settings.rs`: persisted `DesktopSettings` model (wallpaper preset, accent RGB, whole-UI `ui_scale`, desktop shortcut toggles/size, taskbar widget visibility, window behavior) with the `Wallpaper` gradient preset enum, live gradient mesh builder, bounds normalization, and JSON load/save/session helpers at `<AIOS_DATA_DIR>/desktop_settings.json` and `<AIOS_DATA_DIR>/desktop_session.json`. Optional remembered window session.
+- `aios-gui/src/tabs/settings.rs`: full Desktop Settings window (`F11`) with wallpaper swatches, accent presets plus custom color picker, UI scale slider, desktop/taskbar/window toggles, a live JSON preview, Save and reset-to-defaults actions, and a status line showing the persistence path and unsaved state.
+- `aios-gui`: `DesktopApp::Settings` window (taskbar `⚙` button, Start entry `Настройки`, and `F11`); desktop app shortcut icons with configurable size; local taskbar clock; accent-derived `AiosTheme::from_settings`; `DesktopApp::icon()`/`short_label()` helpers; `chrono` dependency for the local clock.
+
+### Changed
+- `aios-gui/src/app.rs`: settings/theme state, `desktop_startup()` loading persisted settings and optional window session from `main`, live apply on edit, explicit save, immediate persist on reset, autosave unsaved edits and window session on GUI exit, configurable window cascade, and each taskbar widget group rendered only when enabled.
+- `aios-gui/src/theme.rs`: `AiosTheme` is now `Clone` and derives its selection color from the configured accent.
+- `aios-gui/src/voice.rs`: the `Настройки` program is now an informational notice pointing to `F11` / `⚙` instead of attempting to launch an external settings manager.
+
+### Tests
+- `aios-gui`: **41 passing tests** (was 33), adding settings serde roundtrip, scale normalization, window-session roundtrip, `F11`/Start reachability, and distinct shortcut icon/short-label checks.
+
+### Verification
+- `cargo fmt --all`, `cargo check -p aios-gui`, `cargo test -p aios-gui` (41 passed), `cargo clippy -p aios-gui --all-targets -- -D warnings`, and `cargo check -p aios-gui --no-default-features` all pass.
+
 ## Unreleased — voice assistant flexible settings (2026-12-01)
 
 ### Added

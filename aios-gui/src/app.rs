@@ -1,5 +1,6 @@
 use crate::crash_dialog::CrashDialogState;
 use crate::desktop::{self, DesktopApp, StartAction};
+use crate::desktop_settings::{self, DesktopSettings};
 use crate::runtime::GuiRuntime;
 use crate::tabs;
 use crate::theme::AiosTheme;
@@ -48,11 +49,15 @@ fn window_size(app: DesktopApp) -> egui::Vec2 {
         DesktopApp::Wallet => egui::vec2(720.0, 560.0),
         DesktopApp::Files => egui::vec2(920.0, 600.0),
         DesktopApp::Hardware => egui::vec2(820.0, 600.0),
+        DesktopApp::Settings => egui::vec2(760.0, 620.0),
     }
 }
 
-/// Stagger initial window positions so several open windows do not overlap exactly.
-fn window_pos(id: u64) -> egui::Pos2 {
+/// Initial window position; staggering can be disabled in desktop settings.
+fn window_pos(id: u64, stagger: bool) -> egui::Pos2 {
+    if !stagger {
+        return egui::pos2(48.0, 36.0);
+    }
     let offset = ((id % 6) * 28) as f32;
     egui::pos2(48.0 + offset, 36.0 + offset)
 }
@@ -158,6 +163,16 @@ pub struct AiosApp {
 
     /// Desktop shell state: the Start menu and open function windows.
     pub desktop: desktop::DesktopState,
+    /// Persisted desktop appearance and behavior settings.
+    pub desktop_settings: DesktopSettings,
+    /// Live palette derived from `desktop_settings.accent`.
+    pub theme: AiosTheme,
+    /// Status line of the Settings window.
+    pub settings_status: Option<String>,
+    /// True while `desktop_settings` changed but was not written to disk.
+    settings_dirty: bool,
+    /// Apply the persisted zoom factor on the next frame.
+    zoom_pending: bool,
     pub selected_process_idx: Option<usize>,
     pub selected_block_idx: Option<usize>,
     pub selected_marketplace_idx: Option<usize>,
@@ -320,6 +335,11 @@ impl AiosApp {
                 ),
             ],
             desktop: desktop::DesktopState::default(),
+            desktop_settings: DesktopSettings::default(),
+            theme: AiosTheme::default(),
+            settings_status: None,
+            settings_dirty: false,
+            zoom_pending: false,
             selected_process_idx: None,
             selected_block_idx: None,
             selected_marketplace_idx: None,
@@ -389,6 +409,104 @@ impl AiosApp {
             sys_last_poll: std::time::Instant::now(),
             voice: VoiceControl::default(),
         }
+    }
+
+    /// Load persisted desktop settings and optionally restore the last window
+    /// session. Called by `main`, never by tests, so test state stays isolated.
+    pub fn desktop_startup(&mut self) {
+        self.desktop_settings = desktop_settings::load();
+        self.theme = AiosTheme::from_settings(&self.desktop_settings);
+        self.zoom_pending = true;
+        self.settings_status = None;
+        let restored = self.desktop_load_session();
+        if !restored && self.desktop_settings.open_dashboard_on_start {
+            self.open_app(DesktopApp::Dashboard);
+        }
+    }
+
+    /// Reopen the previous window list when the session setting is enabled.
+    pub fn desktop_load_session(&mut self) -> bool {
+        if !self.desktop_settings.remember_windows {
+            return false;
+        }
+        let mut restored = 0usize;
+        for app in desktop_settings::load_session() {
+            if DesktopApp::all().contains(&app) {
+                self.desktop.open(app);
+                restored += 1;
+            }
+        }
+        if restored > 0 {
+            self.add_log(format!("Restored {restored} desktop windows"));
+        }
+        restored > 0
+    }
+
+    /// Persist the current open-window list when the session setting is on.
+    pub fn desktop_save_session(&mut self) {
+        if !self.desktop_settings.remember_windows {
+            return;
+        }
+        let apps: Vec<DesktopApp> = self
+            .desktop
+            .windows
+            .iter()
+            .filter(|window| window.open)
+            .map(|window| window.app)
+            .collect();
+        if let Err(error) = desktop_settings::save_session(&apps) {
+            log::warn!("desktop session save failed: {error}");
+        }
+    }
+
+    /// Write settings to disk and update the Settings-window status line.
+    pub fn desktop_save_settings(&mut self) {
+        match desktop_settings::save(&self.desktop_settings) {
+            Ok(()) => {
+                self.settings_dirty = false;
+                self.settings_status = Some(format!(
+                    "Сохранено: {}",
+                    desktop_settings::settings_path().display()
+                ));
+            }
+            Err(error) => {
+                self.settings_status = Some(format!("Ошибка сохранения: {error}"));
+            }
+        }
+    }
+
+    /// React to an edit in the Settings window: refresh palette, zoom and dirty flag.
+    pub fn desktop_settings_edited(&mut self, ctx: &egui::Context) {
+        self.desktop_settings.normalize();
+        self.theme = AiosTheme::from_settings(&self.desktop_settings);
+        self.settings_dirty = true;
+        self.settings_status = Some("Есть несохранённые изменения".into());
+        ctx.set_zoom_factor(self.desktop_settings.ui_scale);
+        ctx.request_repaint();
+    }
+
+    /// Restore factory defaults and persist them immediately.
+    pub fn desktop_reset_settings(&mut self, ctx: &egui::Context) {
+        self.desktop_settings = DesktopSettings::default();
+        self.theme = AiosTheme::from_settings(&self.desktop_settings);
+        self.settings_dirty = false;
+        ctx.set_zoom_factor(self.desktop_settings.ui_scale);
+        ctx.request_repaint();
+        match desktop_settings::save(&self.desktop_settings) {
+            Ok(()) => {
+                self.settings_status = Some(format!(
+                    "Настройки сброшены и сохранены: {}",
+                    desktop_settings::settings_path().display()
+                ));
+            }
+            Err(error) => self.settings_status = Some(format!("Ошибка сохранения: {error}")),
+        }
+        self.add_log("Desktop settings reset to defaults".into());
+    }
+
+    /// True when settings differ from the last persisted version.
+    pub fn settings_dirty(&self) -> bool {
+        self.settings_dirty
     }
 
     /// Start the system threads only (scheduler tick and watchdog
@@ -1836,6 +1954,10 @@ impl AiosApp {
         match action {
             StartAction::Open(app) => self.open_app(app),
             StartAction::RunProgram(title) => {
+                if title == "Настройки" {
+                    self.open_app(DesktopApp::Settings);
+                    return;
+                }
                 let result = voice::run_program(title);
                 self.voice.last_command = result.description.clone();
                 self.voice.last_response = result.response.clone();
@@ -1872,13 +1994,28 @@ impl Drop for AiosApp {
         if !self.ai_log.is_empty() {
             self.ai_save_chat();
         }
+        if self.settings_dirty && desktop_settings::save(&self.desktop_settings).is_err() {
+            log::warn!("desktop settings autosave failed");
+        }
+        self.desktop_save_session();
     }
 }
 
 impl eframe::App for AiosApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let theme = AiosTheme::default();
-        theme.apply(ctx);
+        if self.zoom_pending {
+            ctx.set_zoom_factor(self.desktop_settings.ui_scale);
+            self.zoom_pending = false;
+        }
+        self.theme.apply(ctx);
+        let theme = self.theme.clone();
+
+        let background = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::background())
+            .add(egui::Shape::mesh(desktop_settings::gradient_mesh(
+                background,
+                self.desktop_settings.wallpaper,
+            )));
 
         #[cfg(feature = "webview")]
         self.poll_browser_open();
@@ -1913,7 +2050,7 @@ impl eframe::App for AiosApp {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(12, 14, 24))
+                    .fill(egui::Color32::TRANSPARENT)
                     .inner_margin(egui::Margin {
                         left: 0,
                         right: 0,
@@ -1922,38 +2059,95 @@ impl eframe::App for AiosApp {
                     }),
             )
             .show(ctx, |ui| {
-                ui.centered_and_justified(|ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(48.0);
-                        ui.label(
-                            egui::RichText::new("AIOS Desktop")
-                                .color(theme.accent)
-                                .size(28.0)
-                                .strong(),
-                        );
-                        ui.add_space(6.0);
-                        ui.label(
-                            egui::RichText::new("Рабочий стол AIOS")
-                                .color(theme.text)
-                                .size(15.0),
-                        );
-                        ui.add_space(10.0);
-                        ui.label(
-                            egui::RichText::new(
-                                "Нажмите «Пуск» слева внизу, чтобы открыть функцию или программу",
-                            )
-                            .color(theme.text_dim)
-                            .size(12.0),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(
-                            egui::RichText::new("F1-F9 быстро открывают соответствующие окна")
+                if self.desktop_settings.show_desktop_hints {
+                    ui.centered_and_justified(|ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(48.0);
+                            ui.label(
+                                egui::RichText::new("AIOS Desktop")
+                                    .color(theme.accent)
+                                    .size(28.0)
+                                    .strong(),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new("Рабочий стол AIOS")
+                                    .color(theme.text)
+                                    .size(15.0),
+                            );
+                            ui.add_space(10.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "Нажмите «Пуск» слева внизу, чтобы открыть функцию или программу",
+                                )
+                                .color(theme.text_dim)
+                                .size(12.0),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "F1-F11 быстро открывают соответствующие окна",
+                                )
                                 .color(theme.muted)
                                 .size(11.0),
-                        );
+                            );
+                        });
                     });
-                });
+                }
             });
+
+        if self.desktop_settings.show_desktop_icons {
+            let scale = self.desktop_settings.icon_scale;
+            let cell = egui::vec2(108.0 * scale, 78.0 * scale);
+            let mut to_open = None;
+            egui::Area::new(egui::Id::new("aios_desktop_icons"))
+                .anchor(egui::Align2::LEFT_TOP, egui::vec2(14.0, 14.0))
+                .order(egui::Order::Middle)
+                .show(ctx, |ui| {
+                    ui.set_max_width(cell.x * 2.0 + 18.0);
+                    egui::Frame::new()
+                        .fill(egui::Color32::from_black_alpha(70))
+                        .corner_radius(10.0)
+                        .inner_margin(egui::Margin::symmetric(8, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                for app in DesktopApp::all() {
+                                    let (rect, response) =
+                                        ui.allocate_exact_size(cell, egui::Sense::click());
+                                    if response.hovered() {
+                                        ui.painter().rect_filled(
+                                            rect.shrink(3.0),
+                                            8.0,
+                                            egui::Color32::from_black_alpha(80),
+                                        );
+                                    }
+                                    ui.painter().text(
+                                        egui::pos2(rect.center().x, rect.top() + 6.0 * scale),
+                                        egui::Align2::CENTER_TOP,
+                                        app.icon(),
+                                        egui::FontId::proportional(26.0 * scale),
+                                        theme.text,
+                                    );
+                                    ui.painter().text(
+                                        egui::pos2(rect.center().x, rect.bottom() - 7.0 * scale),
+                                        egui::Align2::CENTER_BOTTOM,
+                                        app.short_label(),
+                                        egui::FontId::proportional(10.5 * scale),
+                                        theme.text_dim,
+                                    );
+                                    let clicked = response.clicked();
+                                    response.on_hover_text(app.title());
+                                    if clicked {
+                                        to_open = Some(app);
+                                    }
+                                }
+                            });
+                        });
+                });
+            if let Some(app) = to_open {
+                self.open_app(app);
+            }
+        }
 
         let windows: Vec<(u64, DesktopApp, bool)> = self
             .desktop
@@ -1971,7 +2165,7 @@ impl eframe::App for AiosApp {
             let response = egui::Window::new(title)
                 .id(egui::Id::new(("aios_desktop_window", id)))
                 .open(&mut open)
-                .default_pos(window_pos(id))
+                .default_pos(window_pos(id, self.desktop_settings.stagger_windows))
                 .default_size(window_size(app))
                 .min_size(egui::vec2(360.0, 260.0))
                 .resizable(true)
@@ -1990,6 +2184,7 @@ impl eframe::App for AiosApp {
                     DesktopApp::Wallet => tabs::wallet::show(ui, self, &theme),
                     DesktopApp::Files => tabs::files::show(ui, self, &theme),
                     DesktopApp::Hardware => tabs::hardware::show(ui, self, &theme),
+                    DesktopApp::Settings => tabs::settings::show(ui, self, &theme),
                 });
 
             if let Some(response) = response {
@@ -2124,6 +2319,17 @@ impl eframe::App for AiosApp {
                             {
                                 self.desktop.toggle_start();
                             }
+                            if ui
+                                .button(
+                                    egui::RichText::new("\u{2699}")
+                                        .color(theme.accent)
+                                        .size(14.0),
+                                )
+                                .on_hover_text("Настройки рабочего стола (F11)")
+                                .clicked()
+                            {
+                                self.open_app(DesktopApp::Settings);
+                            }
                             ui.separator();
 
                             for (id, app, minimized) in &taskbar_windows {
@@ -2154,63 +2360,84 @@ impl eframe::App for AiosApp {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if !self.voice.last_response.is_empty() {
+                                    if self.desktop_settings.show_clock {
+                                        let now = chrono::Local::now();
                                         ui.label(
-                                            egui::RichText::new(&self.voice.last_response)
-                                                .color(theme.accent)
+                                            egui::RichText::new(now.format("%H:%M").to_string())
+                                                .color(theme.text)
+                                                .size(12.0)
+                                                .monospace(),
+                                        )
+                                        .on_hover_text(
+                                            now.format("%d.%m.%Y %H:%M:%S").to_string(),
+                                        );
+                                        ui.separator();
+                                    }
+                                    if self.desktop_settings.show_taskbar_sys {
+                                        ui.label(
+                                            egui::RichText::new(self.sys_snap.status_line())
+                                                .color(if self.sys_snap.throttled {
+                                                    theme.danger
+                                                } else {
+                                                    theme.text_dim
+                                                })
                                                 .size(10.0),
                                         );
                                     }
-                                    let hint = if self.voice.stt.is_some() {
-                                        "Команда..."
-                                    } else {
-                                        "STT нет — введите команду"
-                                    };
-                                    let resp = ui.add(
-                                        egui::TextEdit::singleline(&mut self.voice.manual_input)
+                                    if self.desktop_settings.show_taskbar_metrics {
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "AI {} · RAM {}/{} MB · IPC {}",
+                                                self.ai_tier,
+                                                self.ram_used,
+                                                self.ram_total,
+                                                self.ipc_traffic
+                                            ))
+                                            .color(theme.text_dim)
+                                            .size(10.0),
+                                        );
+                                    }
+                                    if self.desktop_settings.show_voice_control {
+                                        ui.separator();
+                                        let hint = if self.voice.stt.is_some() {
+                                            "Команда..."
+                                        } else {
+                                            "STT нет — введите команду"
+                                        };
+                                        let resp = ui.add(
+                                            egui::TextEdit::singleline(
+                                                &mut self.voice.manual_input,
+                                            )
                                             .hint_text(hint)
                                             .desired_width(150.0),
-                                    );
-                                    if resp.lost_focus()
-                                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                    {
-                                        self.voice.submit_manual();
+                                        );
+                                        if resp.lost_focus()
+                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                        {
+                                            self.voice.submit_manual();
+                                        }
+                                        let voice_label = if self.voice.listening {
+                                            "\u{1f399} Слушаю..."
+                                        } else {
+                                            "\u{1f3a4} Голос"
+                                        };
+                                        if ui
+                                            .button(egui::RichText::new(voice_label).size(11.0))
+                                            .on_hover_text(
+                                                "«открой калькулятор», «запусти браузер», «смени обои»",
+                                            )
+                                            .clicked()
+                                        {
+                                            self.voice.toggle_listen();
+                                        }
+                                        if !self.voice.last_response.is_empty() {
+                                            ui.label(
+                                                egui::RichText::new(&self.voice.last_response)
+                                                    .color(theme.accent)
+                                                    .size(10.0),
+                                            );
+                                        }
                                     }
-                                    let voice_label = if self.voice.listening {
-                                        "\u{1f399} Слушаю..."
-                                    } else {
-                                        "\u{1f3a4} Голос"
-                                    };
-                                    if ui
-                                        .button(egui::RichText::new(voice_label).size(11.0))
-                                        .on_hover_text(
-                                            "«открой калькулятор», «запусти браузер», «смени обои»",
-                                        )
-                                        .clicked()
-                                    {
-                                        self.voice.toggle_listen();
-                                    }
-                                    ui.separator();
-                                    ui.label(
-                                        egui::RichText::new(format!(
-                                            "AI {} · RAM {}/{} MB · IPC {}",
-                                            self.ai_tier,
-                                            self.ram_used,
-                                            self.ram_total,
-                                            self.ipc_traffic
-                                        ))
-                                        .color(theme.text_dim)
-                                        .size(10.0),
-                                    );
-                                    ui.label(
-                                        egui::RichText::new(self.sys_snap.status_line())
-                                            .color(if self.sys_snap.throttled {
-                                                theme.danger
-                                            } else {
-                                                theme.text_dim
-                                            })
-                                            .size(10.0),
-                                    );
                                 },
                             );
                         });

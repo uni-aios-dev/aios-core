@@ -1,3 +1,4 @@
+#[derive(Clone)]
 pub struct AiosTheme {
     pub accent: egui::Color32,
     pub success: egui::Color32,
@@ -33,6 +34,14 @@ impl Default for AiosTheme {
 }
 
 impl AiosTheme {
+    /// Build the runtime palette from persisted desktop settings.
+    pub fn from_settings(settings: &crate::desktop_settings::DesktopSettings) -> Self {
+        let mut theme = Self::default();
+        let [r, g, b] = settings.accent;
+        theme.accent = egui::Color32::from_rgb(r, g, b);
+        theme
+    }
+
     pub fn apply(&self, ctx: &egui::Context) {
         let mut style = (*ctx.style()).clone();
         let visuals = &mut style.visuals;
@@ -74,7 +83,14 @@ impl AiosTheme {
         visuals.widgets.open.bg_fill = egui::Color32::from_rgb(70, 70, 94);
         visuals.widgets.open.weak_bg_fill = egui::Color32::from_rgb(70, 70, 94);
         visuals.widgets.open.fg_stroke = egui::Stroke::new(1.0_f32, self.accent);
-        visuals.selection.bg_fill = egui::Color32::from_rgba_premultiplied(0, 180, 200, 60);
+        let alpha = 60u16;
+        let premultiply = |channel: u8| (u16::from(channel) * alpha / 255) as u8;
+        visuals.selection.bg_fill = egui::Color32::from_rgba_premultiplied(
+            premultiply(self.accent.r()),
+            premultiply(self.accent.g()),
+            premultiply(self.accent.b()),
+            alpha as u8,
+        );
         visuals.selection.stroke = egui::Stroke::new(1.0_f32, self.accent);
 
         ctx.set_style(style);

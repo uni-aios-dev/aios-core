@@ -917,11 +917,14 @@ above when a real WebView page or dApp is needed.
 |-----|--------|
 | `F1`-`F9` | Open the matching desktop window (focus an already-open window) |
 | `F10` | Open/focus the Web3 Wallet window (local account, networks, provider test page) |
+| `F11` | Open/focus **Desktop Settings** |
 | `j` | Move selection down in the focused Blocks / App Store window |
 | `k` | Move selection up in the focused Blocks / App Store window |
 | `Escape` | Close the Start menu |
 
-The taskbar tray shows the effective AI tier, RAM and IPC counters, Wi-Fi state/SSID, the active input-layout pair, battery/CPU temperature and the effective LLM backend (`local`/`cloud`), refreshed every 2 s; the same data feeds the TUI `sys:` log line and `/api/v1/sys/status`.
+The taskbar tray shows a local clock, the effective AI tier, RAM and IPC counters, Wi-Fi state/SSID, the active input-layout pair, battery/CPU temperature and the effective LLM backend (`local`/`cloud`), refreshed every 2 s; the same data feeds the TUI `sys:` log line and `/api/v1/sys/status`. Each group (clock, metrics, system status, voice controls) can be hidden from Desktop Settings.
+
+The left edge of the desktop shows clickable app shortcuts (icons + short labels, size configurable); clicking one opens or focuses its window. Start menu `Настройки` opens the internal Desktop Settings window instead of an external settings manager.
 
 ### Mouse
 
@@ -953,7 +956,7 @@ The same catalog powers the external-program entries in the Start menu.
 | Phrase | Action |
 |--------|--------|
 | `калькулятор` / `calculator` | `galculator`, `gnome-calculator`, `kcalc`, `xcalc`, `calc` |
-| `настройки` / `settings` | `gnome-control-center`, `systemsettings`, `xfce4-settings-manager` |
+| `настройки` / `settings` | not launched externally — opens the built-in Desktop Settings (F11 / ⚙) notice |
 | `браузер` / `browser` | `firefox`, `chromium`, `google-chrome`, `epiphany` |
 | `терминал` / `terminal` | `xterm`, `gnome-terminal`, `konsole`, `alacritty`, `foot` |
 | `файлы` / `files` | `thunar`, `pcmanfm`, `nautilus`, `nemo`, `dolphin` |
@@ -1051,6 +1054,14 @@ appended to the activity log.
 - **Per-device details**: driver id, last error, and the interactive **security capability matrix** (checkboxes per `Capability`; any change applies immediately as a per-device override)
 - **Actions**: `Rescan` (re-detect hardware), `Update Driver` (re-fetch/re-provision), `Rollback to Generic`, `Uninstall` (disabled for the protected Generic Fallback Driver)
 
+#### Desktop Settings (F11)
+- **Appearance**: gradient wallpaper presets (Midnight, Aurora, Sunset, Forest, Ocean, Graphite…) with live swatches; accent color presets plus a custom color picker; whole-UI scale slider (0.8–1.5×, `100%` reset button)
+- **Desktop**: toggle app shortcut icons, icon size slider, toggle the centered welcome/hint text
+- **Taskbar**: independently show/hide the clock, AI/RAM/IPC metrics, Wi-Fi+battery system line and the voice controls
+- **Windows**: cascade new windows on/off, remember open windows between launches, open System Dashboard on start
+- **Save / Reset**: changes apply immediately; `💾 Сохранить` writes the file, `↺ Сбросить всё` restores and persists defaults; a status line shows the target path and unsaved state. A collapsed `Текущие значения (JSON)` block shows the exact persisted values
+- **Persistence**: `<AIOS_DATA_DIR>/desktop_settings.json`; with remembered windows enabled, the open-window list is stored in `<AIOS_DATA_DIR>/desktop_session.json`. Unsaved edits are written automatically when the GUI closes, and out-of-range scale values are normalized
+
 #### Live kernel runtime (v2.31.2)
 
 Since v2.31.2 the desktop windows display **real** kernel state instead of placeholder data:
@@ -1064,13 +1075,15 @@ Since v2.31.2 the desktop windows display **real** kernel state instead of place
 
 ### Taskbar and Tray
 
-The bottom taskbar has `☰ Пуск` on the left, a button for each open function window (click to focus or minimize it), and a right-hand tray with the voice mic button, the manual command field, the AI tier, `RAM used/total`, the live IPC packet counter and the system status line (Wi-Fi, layouts, battery/CPU temperature, LLM backend).
+The bottom taskbar has `☰ Пуск` on the left, a `⚙` button that opens Desktop Settings, a button for each open function window (click to focus or minimize it), and a right-hand tray with a local clock, the voice mic button, the manual command field, the AI tier, `RAM used/total`, the live IPC packet counter and the system status line (Wi-Fi, layouts, battery/CPU temperature, LLM backend). Tray groups can be hidden from Desktop Settings.
 
 ### Theming
 
-Dark theme with customizable colors in `aios-gui/src/theme.rs`. These colors
-apply only to the legacy host UI; the native desktop palette is compiled into
-`aios-kernel/src/gui.rs`:
+Dark theme in `aios-gui/src/theme.rs`. The legacy host UI palette is derived
+from the accent color chosen in Desktop Settings (`AiosTheme::from_settings`):
+the accent drives the selection highlight, while the remaining colors below are
+the built-in defaults. These colors apply only to the legacy host UI; the native
+desktop palette is compiled into `aios-kernel/src/gui.rs`:
 
 | Color | Usage |
 |-------|-------|

@@ -202,13 +202,9 @@ static PROGRAMS: &[Program] = &[
     Program {
         title: "Настройки",
         aliases: &["настройк", "settings", "настройки системы"],
-        binaries: &[
-            "gnome-control-center",
-            "systemsettings",
-            "xfce4-settings-manager",
-        ],
-        action: ProgramAction::Launch,
-        notice: "",
+        binaries: &[],
+        action: ProgramAction::Notice,
+        notice: "Откройте «Пуск → Настройки рабочего стола» или нажмите F11 / ⚙ на панели задач.",
     },
     Program {
         title: "Браузер",

@@ -1,6 +1,7 @@
 mod app;
 mod crash_dialog;
 mod desktop;
+mod desktop_settings;
 mod runtime;
 mod tabs;
 mod theme;
@@ -48,6 +49,7 @@ fn main() -> eframe::Result<()> {
             app.ai_load_persisted();
             app.net_load_persisted();
             app.fm_init();
+            app.desktop_startup();
             app.start_runtime();
             Ok(Box::new(app))
         }),
