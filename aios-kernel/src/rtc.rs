@@ -5,9 +5,14 @@
 //! ports the network and desktop-settings records use). [`read`] returns a
 //! decoded [`WallClock`] snapshot — BCD or binary, 12- or 24-hour — and is
 //! guarded against the update-in-progress window so it never reports a
-//! half-updated time. Callers fall back to the tick-based uptime when the RTC
-//! does not settle.
+//! half-updated time. Results are cached for one timer second because the
+//! registers only change at 1 Hz and the desktop renderer asks for the clock
+//! every frame. Callers fall back to the tick-based uptime when the RTC does
+//! not settle.
 
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use crate::interrupts::{TICKS, TIMER_HZ};
 use crate::port;
 
 /// CMOS index port.
@@ -129,13 +134,40 @@ fn plausible(t: &WallClock) -> bool {
         && t.second < 60
 }
 
-/// Reads the current wall-clock time.
+/// Last successful reading, packed into 48 bits (six `u8` fields).
+static CACHE: AtomicU64 = AtomicU64::new(0);
+/// Whether [`CACHE`] holds a reading (`AtomicBool` keeps the cache lock-free).
+static CACHE_VALID: AtomicBool = AtomicBool::new(false);
+/// Tick count at which [`CACHE`] was captured.
+static CACHE_TICK: AtomicU64 = AtomicU64::new(0);
+
+/// Packs a reading into a `u64` for lock-free caching.
+fn pack(t: &WallClock) -> u64 {
+    (t.year as u64)
+        | ((t.month as u64) << 8)
+        | ((t.day as u64) << 16)
+        | ((t.hour as u64) << 24)
+        | ((t.minute as u64) << 32)
+        | ((t.second as u64) << 40)
+}
+
+/// Unpacks a reading previously produced by [`pack`].
+fn unpack(v: u64) -> WallClock {
+    WallClock {
+        year: (v & 0xFF) as u8,
+        month: ((v >> 8) & 0xFF) as u8,
+        day: ((v >> 16) & 0xFF) as u8,
+        hour: ((v >> 24) & 0xFF) as u8,
+        minute: ((v >> 32) & 0xFF) as u8,
+        second: ((v >> 40) & 0xFF) as u8,
+    }
+}
+
+/// Reads the registers directly, without the one-second cache.
 ///
 /// Two consecutive snapshots are compared so a value read across an RTC
-/// update tick is discarded. Returns `None` when the RTC never settles or
-/// reports an implausible value; callers then fall back to [`super::gui`]'s
-/// tick-based uptime.
-pub fn read() -> Option<WallClock> {
+/// update tick is discarded.
+fn read_raw() -> Option<WallClock> {
     for _ in 0..8 {
         if !wait_ready() {
             return None;
@@ -150,6 +182,27 @@ pub fn read() -> Option<WallClock> {
         }
     }
     None
+}
+
+/// Reads the current wall-clock time.
+///
+/// The result is cached for one timer second (the RTC updates at 1 Hz), so the
+/// 60 Hz render loop does not issue CMOS port I/O on every frame. Returns
+/// `None` when the RTC never settles or reports an implausible value; callers
+/// then fall back to [`super::gui`]'s tick-based uptime.
+pub fn read() -> Option<WallClock> {
+    let now = TICKS.load(Ordering::Relaxed);
+    if CACHE_VALID.load(Ordering::Relaxed) {
+        let age = now.saturating_sub(CACHE_TICK.load(Ordering::Relaxed));
+        if age < TIMER_HZ {
+            return Some(unpack(CACHE.load(Ordering::Relaxed)));
+        }
+    }
+    let t = read_raw()?;
+    CACHE.store(pack(&t), Ordering::Relaxed);
+    CACHE_TICK.store(now, Ordering::Relaxed);
+    CACHE_VALID.store(true, Ordering::Relaxed);
+    Some(t)
 }
 
 #[cfg(test)]
@@ -172,6 +225,28 @@ mod tests {
         assert_eq!(decode(0x23, true), 0x23);
         assert_eq!(decode(0x59, false), 59);
         assert_eq!(decode(0x59, true), 0x59);
+    }
+
+    #[test]
+    fn cache_pack_round_trips() {
+        let t = WallClock {
+            year: 26,
+            month: 12,
+            day: 3,
+            hour: 23,
+            minute: 59,
+            second: 58,
+        };
+        assert_eq!(unpack(pack(&t)), t);
+        let zero = WallClock {
+            year: 0,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            second: 0,
+        };
+        assert_eq!(unpack(pack(&zero)), zero);
     }
 
     #[test]

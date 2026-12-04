@@ -7,7 +7,10 @@
   decoded `WallClock` (year/month/day/hour/minute/second), guards the
   update-in-progress window by comparing two consecutive snapshots, handles
   BCD vs binary and 12- vs 24-hour `Status B` modes, and rejects implausible
-  values. Unit tests cover BCD conversion, binary/BCD decoding and validation.
+  values. Unit tests cover BCD conversion, binary/BCD decoding, validation and
+  the cache pack/unpack round-trip. `read()` caches the packed reading for one
+  timer second (`TICKS`/`TIMER_HZ`), so the 60 Hz task-bar repaint does not
+  issue CMOS port I/O every frame.
 
 ### Changed
 - `aios-kernel/src/gui.rs`: the task-bar clock now shows real `HH:MM:SS` from

@@ -2430,8 +2430,11 @@ match on the bound local port and require the reply to come from the connected p
     reads the CMOS real-time clock through `rtc.rs` (`rtc::read()` returns a
     decoded `WallClock`, guarding the update-in-progress window and handling
     BCD/binary and 12/24-hour modes), formats `HH:MM:SS` and falls back to the
-    tick-based uptime when the RTC does not settle; the Clock window shows the
-    full date, the wall time, the uptime and the tick count. Every change logs
+    tick-based uptime when the RTC does not settle. Because the registers only
+    change at 1 Hz and the task bar is redrawn every frame, `read()` caches the
+    packed reading for one timer second (`TICKS`/`TIMER_HZ`), so the 60 Hz
+    render loop does not issue CMOS port I/O on every frame; the Clock window
+    shows the full date, the wall time, the uptime and the tick count. Every change logs
     `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B` and
     writes CMOS; boot logs `[gui] settings loaded from cmos` or
     `[gui] settings defaults (no valid cmos)`.

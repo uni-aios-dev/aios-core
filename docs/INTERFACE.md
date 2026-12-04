@@ -1452,7 +1452,8 @@ focused) returns to the console/TUI.
   clock=B globe=B cascade=B`; boot logs `[gui] settings loaded from cmos` or
   `[gui] settings defaults (no valid cmos)`. The `Часы в трее` toggle controls
   a real CMOS-RTC wall clock (`HH:MM:SS` from `rtc.rs`), falling back to the
-  tick-based uptime only when the RTC does not settle.
+  tick-based uptime only when the RTC does not settle. Readings are cached for
+  one second, so the per-frame task-bar repaint stays free of CMOS I/O.
 - **Close confirmation dialog (v2.38.30)**: closing a window that still
   contains typed text (Esc, the `X` button or `F4`) opens a modal `Confirm`
   dialog centered on the desktop — `Close <label>?`, a
