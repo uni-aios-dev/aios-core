@@ -28,10 +28,10 @@
       `F1`-`F9` functions and `F10`-`F12` window controls; kernel TUI is a fallback
 - [x] Native kernel desktop settings (v2.84.0) — `WinKind::Settings` window with
       seven wallpaper and seven accent presets plus taskbar-clock / network-globe
-      / cascade toggles; live wallpaper, title-bar and taskbar colours; mouse and
-      keyboard (`←/→`, `↑/↓`, `C`/`G`/`W`) control; self-validating CMOS record
-      (`gui_settings.rs`, bytes `0x7B..=0x7E`) that survives a reboot on real
-      hardware
+      / cascade / 24-hour-format toggles; live wallpaper, title-bar and taskbar
+      colours; mouse and keyboard (`←/→`, `↑/↓`, `C`/`G`/`W`/`T`) control;
+      self-validating CMOS record (`gui_settings.rs`, bytes `0x7B..=0x7E`) that
+      survives a reboot on real hardware
 - [x] Native kernel wall clock (v2.84.0) — read-only CMOS RTC driver
       (`rtc.rs`) with BCD/binary, 12/24-hour and update-in-progress handling;
       the task-bar clock shows real `HH:MM:SS` (uptime fallback) and the Clock

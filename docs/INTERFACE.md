@@ -1310,8 +1310,9 @@ focused) returns to the console/TUI.
   - *Welcome* — types the message line; shows the control help.
   - *System* — the same telemetry as the TUI System tab (tick, tick mode,
     switches, IPC totals, temperature, lid, PS/2/USB counters, allocated frames).
-  - *Clock* — the CMOS RTC wall clock: full date, `HH:MM:SS` time, uptime and
-    the tick counter (open via the *Clock* icon).
+  - *Clock* — the CMOS RTC wall clock: full date and time (`HH:MM:SS` or
+    `hh:MM:SS AM`/`PM`) on separate lines, plus uptime and the tick counter
+    (open via the *Clock* icon).
   - *About* — version banner (open via its icon).
   - *Network* — DHCP/Static addressing, the five address fields and the
     Wi-Fi panel (open via the *Net* icon or the tray globe; see the
@@ -1440,18 +1441,19 @@ focused) returns to the console/TUI.
   `[gui] focus …`. A hotkey with no focused window does nothing.
 - **Desktop Settings (v2.84.0)**: the Start entry `Desktop Settings` opens a
   440×320 window with seven wallpaper gradient swatches, seven accent
-  swatches and three toggles — `Часы в трее` (task-bar clock), `Значок сети`
-  (network globe) and `Каскад окон` (new-window cascade). Click a swatch to
+  swatches and four toggles — `Часы в трее` (task-bar clock), `Значок сети`
+  (network globe), `Каскад окон` (new-window cascade) and `24-часовой формат`
+  (24-hour clock; off shows `hh:MM:SS AM`/`PM`). Click a swatch to
   apply it; click a toggle row to flip it. With the window focused, `←`/`→`
-  cycle the wallpaper, `↑`/`↓` cycle the accent and `C`/`G`/`W` toggle the
-  clock, globe and cascade. Every change applies on the next frame (desktop
+  cycle the wallpaper, `↑`/`↓` cycle the accent and `C`/`G`/`W`/`T` toggle the
+  clock, globe, cascade and 24-hour format. Every change applies on the next frame (desktop
   wash, title bars, Start button, selection plates, task-bar tray) and is
   persisted to the spare CMOS user bytes `0x7B..=0x7E`, so it survives a
   reboot on real hardware. QEMU CMOS is process-volatile (same limitation as
   network settings). Proof lines: `[gui] settings wallpaper=N accent=N
-  clock=B globe=B cascade=B`; boot logs `[gui] settings loaded from cmos` or
+  clock=B globe=B cascade=B fmt24=B`; boot logs `[gui] settings loaded from cmos` or
   `[gui] settings defaults (no valid cmos)`. The `Часы в трее` toggle controls
-  a real CMOS-RTC wall clock (`HH:MM:SS` from `rtc.rs`), falling back to the
+  a real CMOS-RTC wall clock (`HH:MM:SS` or `hh:MM:SS AM`/`PM` from `rtc.rs`), falling back to the
   tick-based uptime only when the RTC does not settle. Readings are cached for
   one second, so the per-frame task-bar repaint stays free of CMOS I/O; failed
   reads are cached too, so an unresponsive RTC retries at most once per second.

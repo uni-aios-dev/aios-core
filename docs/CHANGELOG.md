@@ -14,13 +14,20 @@
   unresponsive RTC retries at most once per second. `gui::enter` logs one boot
   proof line: `[rtc] wall clock YYYY-MM-DD HH:MM:SS` or `[rtc] unavailable,
   clock falls back to uptime`.
+- `aios-kernel/src/gui_settings.rs`: the Desktop Settings window gains a fourth
+  toggle, *24-часовой формат* (`clock_24h`), stored in the existing flag byte
+  (bit 3) and toggled by click or `T`. The task-bar clock and the Clock window
+  render `hh:MM:SS AM`/`PM` when it is off.
 
 ### Changed
 - `aios-kernel/src/gui.rs`: the task-bar clock now shows real `HH:MM:SS` from
   the RTC and falls back to tick-based uptime when the RTC does not settle;
   `tray_clock` is shared by `draw_taskbar`/`hit_taskbar`. The Clock window
   (renamed from *Uptime*, Start entry and Welcome button now *Clock*) shows the
-  full `YYYY-MM-DD`, wall time, uptime and tick count.
+  date and the wall time on separate lines (the 300 px window clipped a
+  combined `YYYY-MM-DD  HH:MM:SS` line), followed by the uptime and tick count;
+  the settings hint now fits the window width (`Клавиши: ←→ ↑↓ C/G/W/T`). The
+  settings proof line gains `fmt24=B`.
 - `aios-kernel/src/main.rs`: register `mod rtc`.
 
 ### Verification

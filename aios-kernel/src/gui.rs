@@ -2967,7 +2967,7 @@ pub fn handle_scancode(sc: u8) -> bool {
     if net_key(sc) {
         return true;
     }
-    // Desktop Settings consumes its own shortcut keys (arrows, C/G/W) while
+    // Desktop Settings consumes its own shortcut keys (arrows, C/G/W/T) while
     // focused; everything else falls through to the normal routing.
     if settings_key(sc) {
         return true;
@@ -5882,6 +5882,7 @@ fn draw_settings(fb: &Framebuffer, win: &Window, max_px: usize) {
         (s.taskbar_clock, "Часы в трее"),
         (s.network_globe, "Значок сети"),
         (s.cascade_windows, "Каскад окон"),
+        (s.clock_24h, "24-часовой формат"),
     ];
     for (i, (on, label)) in toggles.iter().enumerate() {
         let y = win.y + SET_TOG_Y + i * SET_TOG_ROW;
@@ -5891,8 +5892,8 @@ fn draw_settings(fb: &Framebuffer, win: &Window, max_px: usize) {
     tui::draw_text(
         fb,
         x0,
-        win.y + SET_TOG_Y + 3 * SET_TOG_ROW + 10,
-        "Стрелки: обои ←→, акцент ↑↓. C/G/W: переключатели.",
+        win.y + SET_TOG_Y + 4 * SET_TOG_ROW + 10,
+        "Клавиши: ←→ ↑↓ C/G/W/T",
         TEXT_DIM,
         WIN_BG,
         max_px,
@@ -5923,7 +5924,7 @@ fn settings_click(win: &Window, x: usize, y: usize) -> bool {
             return true;
         }
     }
-    for i in 0..3 {
+    for i in 0..4 {
         let ry = win.y + SET_TOG_Y + i * SET_TOG_ROW;
         let left = win.x + SET_PAD;
         let right = win.x + win.w.saturating_sub(SET_PAD);
@@ -5931,7 +5932,8 @@ fn settings_click(win: &Window, x: usize, y: usize) -> bool {
             match i {
                 0 => s.taskbar_clock = !s.taskbar_clock,
                 1 => s.network_globe = !s.network_globe,
-                _ => s.cascade_windows = !s.cascade_windows,
+                2 => s.cascade_windows = !s.cascade_windows,
+                _ => s.clock_24h = !s.clock_24h,
             }
             gs::set(s);
             dirty_all();
@@ -5942,8 +5944,8 @@ fn settings_click(win: &Window, x: usize, y: usize) -> bool {
 }
 
 /// Keyboard shortcuts of the focused Desktop Settings window: arrows cycle
-/// wallpaper/accent, `C`/`G`/`W` toggle the tray clock, the network globe and
-/// window cascading. Returns `true` when consumed.
+/// wallpaper/accent, `C`/`G`/`W`/`T` toggle the tray clock, the network globe,
+/// window cascading and the 24-hour format. Returns `true` when consumed.
 fn settings_key(sc: u8) -> bool {
     if focused_kind() != Some(WinKind::Settings) {
         return false;
@@ -5957,6 +5959,7 @@ fn settings_key(sc: u8) -> bool {
         0x2E => s.taskbar_clock = !s.taskbar_clock,
         0x22 => s.network_globe = !s.network_globe,
         0x11 => s.cascade_windows = !s.cascade_windows,
+        0x14 => s.clock_24h = !s.clock_24h,
         _ => return false,
     }
     gs::set(s);
@@ -6005,11 +6008,24 @@ fn uptime_hms() -> String {
     format!("{:02}:{:02}:{:02}", hh, mm, ss)
 }
 
-/// Wall-clock `HH:MM:SS` from the CMOS RTC, or `None` when the RTC does not
-/// settle.
-fn wall_clock_hms() -> Option<String> {
-    let t = crate::rtc::read()?;
-    Some(format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second))
+/// Formats a wall-clock time as `HH:MM:SS` (24-hour) or `hh:MM:SS AM`/`PM`.
+fn format_time(t: crate::rtc::WallClock, hour24: bool) -> String {
+    if hour24 {
+        format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second)
+    } else {
+        let pm = t.hour >= 12;
+        let hour = match t.hour % 12 {
+            0 => 12,
+            h => h,
+        };
+        format!(
+            "{:02}:{:02}:{:02} {}",
+            hour,
+            t.minute,
+            t.second,
+            if pm { "PM" } else { "AM" }
+        )
+    }
 }
 
 /// The task-bar clock string: real time when the RTC is readable, otherwise the
@@ -6018,7 +6034,11 @@ fn tray_clock(settings: gs::DesktopSettings) -> Option<String> {
     if !settings.taskbar_clock {
         return None;
     }
-    Some(wall_clock_hms().unwrap_or_else(uptime_hms))
+    Some(
+        crate::rtc::read()
+            .map(|t| format_time(t, settings.clock_24h))
+            .unwrap_or_else(uptime_hms),
+    )
 }
 
 fn draw_system(fb: &Framebuffer, x: usize, y: &mut usize, max_px: usize) {
@@ -6090,24 +6110,20 @@ fn draw_system(fb: &Framebuffer, x: usize, y: &mut usize, max_px: usize) {
 }
 
 fn draw_clock(fb: &Framebuffer, x: usize, y: &mut usize, max_px: usize) {
+    let s = gs::settings();
     match crate::rtc::read() {
-        Some(t) => text_line(
-            fb,
-            x,
-            y,
-            &format!(
-                "{:04}-{:02}-{:02}  {:02}:{:02}:{:02}",
-                2000 + t.year as u16,
-                t.month,
-                t.day,
-                t.hour,
-                t.minute,
-                t.second
-            ),
-            TEXT,
-            WIN_BG,
-            max_px,
-        ),
+        Some(t) => {
+            text_line(
+                fb,
+                x,
+                y,
+                &format!("{:04}-{:02}-{:02}", 2000 + t.year as u16, t.month, t.day),
+                TEXT,
+                WIN_BG,
+                max_px,
+            );
+            text_line(fb, x, y, &format_time(t, s.clock_24h), TEXT, WIN_BG, max_px);
+        }
         None => text_line(fb, x, y, "RTC unavailable", TEXT_DIM, WIN_BG, max_px),
     }
     text_line(

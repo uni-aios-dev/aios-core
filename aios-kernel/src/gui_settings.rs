@@ -219,17 +219,20 @@ pub struct DesktopSettings {
     pub network_globe: bool,
     /// Cascade new windows instead of stacking them at one spot.
     pub cascade_windows: bool,
+    /// Format the wall clock as 24-hour (else 12-hour with `AM`/`PM`).
+    pub clock_24h: bool,
 }
 
 impl DesktopSettings {
     /// Factory defaults: midnight wallpaper, blue accent, all badges visible,
-    /// windows cascaded.
+    /// windows cascaded and a 24-hour clock.
     pub const DEFAULT: DesktopSettings = DesktopSettings {
         wallpaper: Wallpaper::Midnight,
         accent: Accent::Blue,
         taskbar_clock: true,
         network_globe: true,
         cascade_windows: true,
+        clock_24h: true,
     };
 }
 
@@ -253,12 +256,13 @@ pub fn set(next: DesktopSettings) {
     LOADED.store(true, Ordering::Relaxed);
     save_record(next);
     crate::kprintln!(
-        "[gui] settings wallpaper={} accent={} clock={} globe={} cascade={}",
+        "[gui] settings wallpaper={} accent={} clock={} globe={} cascade={} fmt24={}",
         next.wallpaper.index(),
         next.accent.index(),
         next.taskbar_clock,
         next.network_globe,
         next.cascade_windows,
+        next.clock_24h,
     );
 }
 
@@ -320,6 +324,9 @@ fn pack(s: DesktopSettings) -> [u8; 4] {
     if s.cascade_windows {
         flags |= 4;
     }
+    if s.clock_24h {
+        flags |= 8;
+    }
     let check = MAGIC ^ packed ^ flags ^ SALT;
     [MAGIC, packed, flags, check]
 }
@@ -341,6 +348,7 @@ fn unpack(bytes: [u8; 4]) -> Option<DesktopSettings> {
         taskbar_clock: flags & 1 != 0,
         network_globe: flags & 2 != 0,
         cascade_windows: flags & 4 != 0,
+        clock_24h: flags & 8 != 0,
     })
 }
 
@@ -402,6 +410,7 @@ mod tests {
                     taskbar_clock: false,
                     network_globe: true,
                     cascade_windows: false,
+                    clock_24h: false,
                 };
                 assert_eq!(unpack(pack(s)), Some(s));
             }

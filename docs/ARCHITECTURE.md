@@ -2413,7 +2413,8 @@ match on the bound local port and require the reply to come from the connected p
     Since v2.84.0 the desktop also has a **Desktop Settings** window
     (`WinKind::Settings`, Start entry `Desktop Settings`, 440×320): a row of
     seven wallpaper gradient swatches, a row of seven accent swatches and
-    three toggles (task-bar clock, network globe, window cascade). The model
+    four toggles (task-bar clock, network globe, window cascade, 24-hour clock).
+    The model
     lives in `gui_settings.rs`: `Wallpaper`/`Accent` presets,
     `DesktopSettings`, and the persisted record packed into the spare CMOS
     user bytes `0x7B..=0x7E` (magic `0xD5` + packed wallpaper/accent + flag
@@ -2423,21 +2424,24 @@ match on the bound local port and require the reply to come from the connected p
     record, so a click repaints the wallpaper, title bars, Start button,
     selection plates and tray on the next frame without a reboot.
     `settings_click` maps swatch/toggle rectangles, `settings_key` maps
-    arrows (wallpaper left/right, accent up/down) and `C`/`G`/`W`
-    (clock/globe/cascade); `draw_taskbar` reserves tray width for the
-    optional `HH:MM:SS` clock and honours `network_globe` in
+    arrows (wallpaper left/right, accent up/down) and `C`/`G`/`W`/`T`
+    (clock/globe/cascade/24-hour); `draw_taskbar` reserves tray width for the
+    optional `HH:MM:SS` or 12-hour `hh:MM:SS AM`/`PM` clock and honours
+    `network_globe` in
     `hit_globe`, while `spawn` honours `cascade_windows`. The tray clock
     reads the CMOS real-time clock through `rtc.rs` (`rtc::read()` returns a
     decoded `WallClock`, guarding the update-in-progress window and handling
-    BCD/binary and 12/24-hour modes), formats `HH:MM:SS` and falls back to the
+    BCD/binary and 12/24-hour modes), formats the time according to `clock_24h`
+    and falls back to the
     tick-based uptime when the RTC does not settle. Because the registers only
     change at 1 Hz and the task bar is redrawn every frame, `read()` caches the
     packed reading for one timer second (`TICKS`/`TIMER_HZ`), so the 60 Hz
     render loop does not issue CMOS port I/O on every frame; a failed read is
     cached the same way, so an unresponsive RTC retries at most once per second
     instead of spinning each frame. The Clock window
-    shows the full date, the wall time, the uptime and the tick count. Every change logs
-    `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B` and
+    shows the date and the wall time on separate lines (the 300 px window would
+    clip a combined line), followed by the uptime and the tick count. Every change logs
+    `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B fmt24=B` and
     writes CMOS; boot logs `[gui] settings loaded from cmos` or
     `[gui] settings defaults (no valid cmos)`, then `[rtc] wall clock
     YYYY-MM-DD HH:MM:SS` or `[rtc] unavailable, clock falls back to uptime`.

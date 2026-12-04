@@ -13,6 +13,14 @@
   zone), so it shows the firmware's clock and falls back to tick-based uptime
   only when the RTC never settles. The kernel cannot set the RTC or apply a
   time-zone offset; the Clock window shows both the wall time and the uptime.
+- **Limitation 4:** the `24-часовой формат` toggle is display-only — the RTC
+  keeps running in its firmware 12/24-hour mode and `rtc::read()` normalises it
+  to a 24-hour `WallClock`; turning the toggle off only changes how the task-bar
+  and Clock window render the time (`hh:MM:SS AM`/`PM`). There is no per-window
+  override.
+- **Fixed:** the Clock window previously clipped a combined
+  `YYYY-MM-DD  HH:MM:SS` line in its 300 px frame; the date and time are now
+  drawn on separate lines, so the full value is always visible.
 - **Workaround:** a corrupt or unwanted record boots with defaults; clear CMOS
   (or overwrite `0x7B..=0x7E`) to reset. Out-of-range preset indices are
   rejected by `unpack`, never indexed. Set the clock in the firmware setup if
