@@ -140,6 +140,8 @@ static CACHE: AtomicU64 = AtomicU64::new(0);
 static CACHE_VALID: AtomicBool = AtomicBool::new(false);
 /// Tick count at which [`CACHE`] was captured.
 static CACHE_TICK: AtomicU64 = AtomicU64::new(0);
+/// Tick count of the last failed read, or `u64::MAX` when none.
+static FAIL_TICK: AtomicU64 = AtomicU64::new(u64::MAX);
 
 /// Packs a reading into a `u64` for lock-free caching.
 fn pack(t: &WallClock) -> u64 {
@@ -187,9 +189,11 @@ fn read_raw() -> Option<WallClock> {
 /// Reads the current wall-clock time.
 ///
 /// The result is cached for one timer second (the RTC updates at 1 Hz), so the
-/// 60 Hz render loop does not issue CMOS port I/O on every frame. Returns
-/// `None` when the RTC never settles or reports an implausible value; callers
-/// then fall back to [`super::gui`]'s tick-based uptime.
+/// 60 Hz render loop does not issue CMOS port I/O on every frame. A failed read
+/// is cached the same way, so hardware with an unresponsive RTC retries at most
+/// once per second instead of spinning on every frame. Returns `None` when the
+/// RTC never settles or reports an implausible value; callers then fall back to
+/// [`super::gui`]'s tick-based uptime.
 pub fn read() -> Option<WallClock> {
     let now = TICKS.load(Ordering::Relaxed);
     if CACHE_VALID.load(Ordering::Relaxed) {
@@ -198,11 +202,23 @@ pub fn read() -> Option<WallClock> {
             return Some(unpack(CACHE.load(Ordering::Relaxed)));
         }
     }
-    let t = read_raw()?;
-    CACHE.store(pack(&t), Ordering::Relaxed);
-    CACHE_TICK.store(now, Ordering::Relaxed);
-    CACHE_VALID.store(true, Ordering::Relaxed);
-    Some(t)
+    let failed = FAIL_TICK.load(Ordering::Relaxed);
+    if failed != u64::MAX && now.saturating_sub(failed) < TIMER_HZ {
+        return None;
+    }
+    match read_raw() {
+        Some(t) => {
+            CACHE.store(pack(&t), Ordering::Relaxed);
+            CACHE_TICK.store(now, Ordering::Relaxed);
+            CACHE_VALID.store(true, Ordering::Relaxed);
+            FAIL_TICK.store(u64::MAX, Ordering::Relaxed);
+            Some(t)
+        }
+        None => {
+            FAIL_TICK.store(now, Ordering::Relaxed);
+            None
+        }
+    }
 }
 
 #[cfg(test)]

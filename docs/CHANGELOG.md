@@ -10,7 +10,8 @@
   values. Unit tests cover BCD conversion, binary/BCD decoding, validation and
   the cache pack/unpack round-trip. `read()` caches the packed reading for one
   timer second (`TICKS`/`TIMER_HZ`), so the 60 Hz task-bar repaint does not
-  issue CMOS port I/O every frame.
+  issue CMOS port I/O every frame; failed reads are cached the same way, so an
+  unresponsive RTC retries at most once per second.
 
 ### Changed
 - `aios-kernel/src/gui.rs`: the task-bar clock now shows real `HH:MM:SS` from

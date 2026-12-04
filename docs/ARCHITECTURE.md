@@ -2433,7 +2433,9 @@ match on the bound local port and require the reply to come from the connected p
     tick-based uptime when the RTC does not settle. Because the registers only
     change at 1 Hz and the task bar is redrawn every frame, `read()` caches the
     packed reading for one timer second (`TICKS`/`TIMER_HZ`), so the 60 Hz
-    render loop does not issue CMOS port I/O on every frame; the Clock window
+    render loop does not issue CMOS port I/O on every frame; a failed read is
+    cached the same way, so an unresponsive RTC retries at most once per second
+    instead of spinning each frame. The Clock window
     shows the full date, the wall time, the uptime and the tick count. Every change logs
     `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B` and
     writes CMOS; boot logs `[gui] settings loaded from cmos` or
