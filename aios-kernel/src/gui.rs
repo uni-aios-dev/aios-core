@@ -6117,7 +6117,13 @@ fn draw_clock(fb: &Framebuffer, x: usize, y: &mut usize, max_px: usize) {
                 fb,
                 x,
                 y,
-                &format!("{:04}-{:02}-{:02}", 2000 + t.year as u16, t.month, t.day),
+                &format!(
+                    "{} {:04}-{:02}-{:02}",
+                    t.weekday_name(),
+                    2000 + t.year as u16,
+                    t.month,
+                    t.day
+                ),
                 TEXT,
                 WIN_BG,
                 max_px,

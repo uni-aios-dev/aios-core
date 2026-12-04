@@ -1310,8 +1310,8 @@ focused) returns to the console/TUI.
   - *Welcome* — types the message line; shows the control help.
   - *System* — the same telemetry as the TUI System tab (tick, tick mode,
     switches, IPC totals, temperature, lid, PS/2/USB counters, allocated frames).
-  - *Clock* — the CMOS RTC wall clock: full date and time (`HH:MM:SS` or
-    `hh:MM:SS AM`/`PM`) on separate lines, plus uptime and the tick counter
+  - *Clock* — the CMOS RTC wall clock: weekday, full date and time (`HH:MM:SS`
+    or `hh:MM:SS AM`/`PM`) on separate lines, plus uptime and the tick counter
     (open via the *Clock* icon).
   - *About* — version banner (open via its icon).
   - *Network* — DHCP/Static addressing, the five address fields and the

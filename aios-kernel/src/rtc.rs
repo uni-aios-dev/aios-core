@@ -44,6 +44,10 @@ const HOUR24: u8 = 0x02;
 /// Status B: binary mode flag (else BCD).
 const BINARY: u8 = 0x04;
 
+/// Three-letter English weekday names, indexed by [`WallClock::weekday`]
+/// (`0` = Sunday).
+pub const WEEKDAY_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
 /// One consistent wall-clock reading from the CMOS RTC.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WallClock {
@@ -59,6 +63,29 @@ pub struct WallClock {
     pub minute: u8,
     /// Second, 0-59.
     pub second: u8,
+}
+
+impl WallClock {
+    /// Gregorian day of week: `0` = Sunday … `6` = Saturday.
+    ///
+    /// Sakamoto's algorithm is evaluated on the full year (`2000 + year`), so
+    /// the result stays correct across month and year boundaries. The RTC only
+    /// exposes a two-digit year, which the desktop maps to 2000-2099; `month`
+    /// is clamped so a corrupt record cannot index past the table.
+    pub fn weekday(self) -> usize {
+        const TABLE: [u32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+        let mut y = 2000 + self.year as u32;
+        let m = self.month.clamp(1, 12) as usize;
+        if m < 3 {
+            y -= 1;
+        }
+        ((y + y / 4 - y / 100 + y / 400 + TABLE[m - 1] + self.day as u32) % 7) as usize
+    }
+
+    /// Three-letter English weekday abbreviation (`Sun`..`Sat`).
+    pub fn weekday_name(self) -> &'static str {
+        WEEKDAY_NAMES[self.weekday()]
+    }
 }
 
 /// Reads one CMOS register.
@@ -288,5 +315,40 @@ mod tests {
         bad = good;
         bad.minute = 60;
         assert!(!plausible(&bad));
+    }
+
+    #[test]
+    fn weekday_matches_known_dates() {
+        let wd = |year, month, day| {
+            WallClock {
+                year,
+                month,
+                day,
+                hour: 0,
+                minute: 0,
+                second: 0,
+            }
+            .weekday()
+        };
+        // 2000-01-01 was a Saturday.
+        assert_eq!(wd(0, 1, 1), 6);
+        // 2024-02-29 (leap day) was a Thursday.
+        assert_eq!(wd(24, 2, 29), 4);
+        // 2026-12-04 is a Friday.
+        assert_eq!(wd(26, 12, 4), 5);
+        assert_eq!(
+            WallClock {
+                year: 26,
+                month: 12,
+                day: 4,
+                hour: 0,
+                minute: 0,
+                second: 0,
+            }
+            .weekday_name(),
+            "Fri"
+        );
+        // 2099-12-31 was a Thursday (year-boundary sanity check).
+        assert_eq!(wd(99, 12, 31), 4);
     }
 }

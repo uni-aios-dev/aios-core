@@ -2439,8 +2439,10 @@ match on the bound local port and require the reply to come from the connected p
     render loop does not issue CMOS port I/O on every frame; a failed read is
     cached the same way, so an unresponsive RTC retries at most once per second
     instead of spinning each frame. The Clock window
-    shows the date and the wall time on separate lines (the 300 px window would
-    clip a combined line), followed by the uptime and the tick count. Every change logs
+    shows the weekday, the date and the wall time on separate lines (the 300 px
+    window would clip a combined line), followed by the uptime and the tick
+    count; `WallClock::weekday`/`weekday_name` derive the day of week from the
+    date with Sakamoto's algorithm. Every change logs
     `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B fmt24=B` and
     writes CMOS; boot logs `[gui] settings loaded from cmos` or
     `[gui] settings defaults (no valid cmos)`, then `[rtc] wall clock

@@ -18,6 +18,11 @@
   toggle, *24-часовой формат* (`clock_24h`), stored in the existing flag byte
   (bit 3) and toggled by click or `T`. The task-bar clock and the Clock window
   render `hh:MM:SS AM`/`PM` when it is off.
+- `aios-kernel/src/rtc.rs`: `WallClock::weekday`/`weekday_name` derive the
+  Gregorian day of week (Sakamoto's algorithm) from the decoded date, and the
+  Clock window now leads with the three-letter weekday (`Fri 2026-12-04`).
+  A unit test checks the 2000-01-01, leap-day 2024-02-29, 2026-12-04 and
+  2099-12-31 boundaries.
 
 ### Changed
 - `aios-kernel/src/gui.rs`: the task-bar clock now shows real `HH:MM:SS` from
