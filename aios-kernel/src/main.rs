@@ -30,6 +30,7 @@ mod pci;
 mod port;
 mod ps2;
 mod psf;
+mod rtc;
 mod sched;
 mod serial;
 mod sock;

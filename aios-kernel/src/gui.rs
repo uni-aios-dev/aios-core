@@ -18,7 +18,7 @@
 //! background, then the task bar/Start strip, then every window whose
 //! rectangle overlaps, then the 8x8 arrow last) into a RAM backbuffer, then
 //! publishes the damaged rectangle to VRAM with a single `copy_nonoverlapping`
-//! per scanline. Idle frames therefore refresh only the live System/Uptime
+//! per scanline. Idle frames therefore refresh only the live System/Clock
 //! windows, the panel is never drawn incrementally (no flicker, no torn rows),
 //! and the static desktop stays untouched. The backbuffer is mapped once from
 //! the frame allocator on `enter()` and its absence degrades gracefully to
@@ -522,7 +522,7 @@ static START_BASE: &[StartEntry] = &[
         action: StartAction::Open(WinKind::Tasks),
     },
     StartEntry {
-        title: "Uptime",
+        title: "Clock",
         subtitle: "Система · время",
         action: StartAction::Open(WinKind::Clock),
     },
@@ -1020,7 +1020,7 @@ fn win_title(kind: WinKind) -> &'static str {
     match kind {
         WinKind::Welcome => "Welcome to AIOS GUI",
         WinKind::System => "System",
-        WinKind::Clock => "Uptime",
+        WinKind::Clock => "Clock",
         WinKind::About => "About",
         WinKind::Network => "Network",
         WinKind::Tasks => "Task Manager",
@@ -3471,11 +3471,9 @@ fn hit_taskbar(fb: &Framebuffer, x: usize, y: usize) -> Option<usize> {
     }
     let settings = gs::settings();
     let globe_w = if settings.network_globe { 20 } else { 0 };
-    let clock_w = if settings.taskbar_clock {
-        tui::text_width(&uptime_hms()) + 10
-    } else {
-        0
-    };
+    let clock_w = tray_clock(settings)
+        .map(|c| tui::text_width(&c) + 10)
+        .unwrap_or(0);
     let tray_x = fb.width().saturating_sub(globe_w + clock_w + 4);
     let mut bx = START_BTN_W + 4;
     for i in taskbar_slots() {
@@ -3538,7 +3536,7 @@ static WELCOME_WIDGETS: [Widget; 4] = [
         y: 102,
         w: 112,
         h: 24,
-        label: "Uptime",
+        label: "Clock",
         action: WidgetAction::Open(WinKind::Clock),
     },
     Widget::Button {
@@ -5129,7 +5127,7 @@ pub fn render() {
     mark_live_dirty();
 }
 
-/// Re-dirties the live telemetry windows (System / Uptime) after every repaint,
+/// Re-dirties the live telemetry windows (System / Clock) after every repaint,
 /// so the idle ~20 Hz refresh keeps updating them without touching the rest of
 /// the desktop.
 fn mark_live_dirty() {
@@ -5215,16 +5213,12 @@ fn draw_taskbar(fb: &Framebuffer) {
         }
     }
     tui::draw_text(fb, 26, y, "Пуск", TEXT, start_bg, START_BTN_W);
-    // Tray contents are configurable: an optional uptime clock and the network
-    // state globe. They are laid out from the right edge so window buttons stop
-    // before them.
+    // Tray contents are configurable: an optional wall clock (falling back to
+    // uptime when the RTC is unavailable) and the network state globe. They are
+    // laid out from the right edge so window buttons stop before them.
     let settings = gs::settings();
     let globe_w = if settings.network_globe { 20 } else { 0 };
-    let clock = if settings.taskbar_clock {
-        Some(uptime_hms())
-    } else {
-        None
-    };
+    let clock = tray_clock(settings);
     let clock_w = clock.as_ref().map(|c| tui::text_width(c) + 10).unwrap_or(0);
     let tray_x = fb.width().saturating_sub(globe_w + clock_w + 4);
     let mut bx = START_BTN_W + 4;
@@ -5997,6 +5991,22 @@ fn uptime_hms() -> String {
     format!("{:02}:{:02}:{:02}", hh, mm, ss)
 }
 
+/// Wall-clock `HH:MM:SS` from the CMOS RTC, or `None` when the RTC does not
+/// settle.
+fn wall_clock_hms() -> Option<String> {
+    let t = crate::rtc::read()?;
+    Some(format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second))
+}
+
+/// The task-bar clock string: real time when the RTC is readable, otherwise the
+/// tick-based uptime. `None` hides the clock entirely (`taskbar_clock` off).
+fn tray_clock(settings: gs::DesktopSettings) -> Option<String> {
+    if !settings.taskbar_clock {
+        return None;
+    }
+    Some(wall_clock_hms().unwrap_or_else(uptime_hms))
+}
+
 fn draw_system(fb: &Framebuffer, x: usize, y: &mut usize, max_px: usize) {
     let (sent, recv) = crate::syscalls::stats();
     text_line(
@@ -6066,7 +6076,35 @@ fn draw_system(fb: &Framebuffer, x: usize, y: &mut usize, max_px: usize) {
 }
 
 fn draw_clock(fb: &Framebuffer, x: usize, y: &mut usize, max_px: usize) {
-    text_line(fb, x, y, &uptime_hms(), TEXT, WIN_BG, max_px);
+    match crate::rtc::read() {
+        Some(t) => text_line(
+            fb,
+            x,
+            y,
+            &format!(
+                "{:04}-{:02}-{:02}  {:02}:{:02}:{:02}",
+                2000 + t.year as u16,
+                t.month,
+                t.day,
+                t.hour,
+                t.minute,
+                t.second
+            ),
+            TEXT,
+            WIN_BG,
+            max_px,
+        ),
+        None => text_line(fb, x, y, "RTC unavailable", TEXT_DIM, WIN_BG, max_px),
+    }
+    text_line(
+        fb,
+        x,
+        y,
+        &format!("uptime {}", uptime_hms()),
+        TEXT,
+        WIN_BG,
+        max_px,
+    );
     text_line(
         fb,
         x,

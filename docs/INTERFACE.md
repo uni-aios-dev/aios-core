@@ -1310,7 +1310,8 @@ focused) returns to the console/TUI.
   - *Welcome* — types the message line; shows the control help.
   - *System* — the same telemetry as the TUI System tab (tick, tick mode,
     switches, IPC totals, temperature, lid, PS/2/USB counters, allocated frames).
-  - *Uptime* — `HH:MM:SS` clock with the tick counter.
+  - *Clock* — the CMOS RTC wall clock: full date, `HH:MM:SS` time, uptime and
+    the tick counter (open via the *Clock* icon).
   - *About* — version banner (open via its icon).
   - *Network* — DHCP/Static addressing, the five address fields and the
     Wi-Fi panel (open via the *Net* icon or the tray globe; see the
@@ -1359,7 +1360,7 @@ focused) returns to the console/TUI.
   of decoding the wrapped sign bits as motion.
 - **Repaint (v2.38.23)**: rendering is damage-based — discrete actions
   (open/close/focus/leave) repaint the whole frame once, while continuous paths
-  (cursor, drag, the live System/Uptime windows) refresh only their own dirty
+  (cursor, drag, the live System/Clock windows) refresh only their own dirty
   rectangles; an idle frame never rewrites the framebuffer (no LCD
   flicker). The IRQ timer bar (top-right, `TIMER_HZ` = 1000 Hz since v2.78.2)
   is suppressed while the GUI owns the screen.
@@ -1422,7 +1423,7 @@ focused) returns to the console/TUI.
   brings it to the front and logs `[gui] restore client 0 -> 96x82`; the other
   transitions log `[gui] minimize client 0` and
   `[gui] maximize client 0 -> 1280x782`. Task-bar buttons keep a stable
-  order (Welcome, System, Uptime, About, clients) — they never swap places
+  order (Welcome, System, Clock, About, clients) — they never swap places
   when the focus or z-order changes.
 - **Keyboard hotkeys (v2.38.29)**: window management also works from the
   keyboard on plain function keys (no modifiers needed — they cannot collide
@@ -1439,7 +1440,7 @@ focused) returns to the console/TUI.
   `[gui] focus …`. A hotkey with no focused window does nothing.
 - **Desktop Settings (v2.84.0)**: the Start entry `Desktop Settings` opens a
   440×320 window with seven wallpaper gradient swatches, seven accent
-  swatches and three toggles — `Часы в трее` (uptime clock), `Значок сети`
+  swatches and three toggles — `Часы в трее` (task-bar clock), `Значок сети`
   (network globe) and `Каскад окон` (new-window cascade). Click a swatch to
   apply it; click a toggle row to flip it. With the window focused, `←`/`→`
   cycle the wallpaper, `↑`/`↓` cycle the accent and `C`/`G`/`W` toggle the
@@ -1449,7 +1450,9 @@ focused) returns to the console/TUI.
   reboot on real hardware. QEMU CMOS is process-volatile (same limitation as
   network settings). Proof lines: `[gui] settings wallpaper=N accent=N
   clock=B globe=B cascade=B`; boot logs `[gui] settings loaded from cmos` or
-  `[gui] settings defaults (no valid cmos)`.
+  `[gui] settings defaults (no valid cmos)`. The `Часы в трее` toggle controls
+  a real CMOS-RTC wall clock (`HH:MM:SS` from `rtc.rs`), falling back to the
+  tick-based uptime only when the RTC does not settle.
 - **Close confirmation dialog (v2.38.30)**: closing a window that still
   contains typed text (Esc, the `X` button or `F4`) opens a modal `Confirm`
   dialog centered on the desktop — `Close <label>?`, a
@@ -1513,10 +1516,10 @@ focused) returns to the console/TUI.
   (0 = bottom), a successful restore logs `[gui] reopen <label> at z <rank>`;
   a window opened for the first time has no memory and goes on top as before.
 - **Welcome buttons / widget layer (v2.38.32)**: the Welcome window hosts
-  four clickable buttons under its text — `System` and `Uptime` on the first
+  four clickable buttons under its text — `System` and `Clock` on the first
   row, `About` and `Close` on the second. Hovering a plate lights it from
-  `BTN_BG` to `BAR_ON`; clicking logs `[gui] widget Welcome to AIOS GUI/<label>
-  click`. `System` / `Uptime` / `About` open (or focus) that built-in window —
+  `BTN_BG` to `bar_on()`; clicking logs `[gui] widget Welcome to AIOS GUI/<label>
+  click`. `System` / `Clock` / `About` open (or focus) that built-in window —
   a reopened window keeps its remembered z-rank — while `Close` closes the
   Welcome window itself through the same paths as `Esc`/`X`/`F4`, so a typed
   note still raises the `Confirm` dialog. Plates are window-local: they move
@@ -1573,7 +1576,7 @@ focused) returns to the console/TUI.
   Contents:
   - *Header*: a `Task` / `Status` strip on the task-bar background.
   - *Task rows*: one 16 px row per open window in the same stable order
-    as the task bar (Welcome, System, Uptime, About, Network, Task
+    as the task bar (Welcome, System, Clock, About, Network, Task
     Manager, then ring-3 clients by id), each with its status —
     `Running` (focused), `Background` (open, unfocused) or `Minimized`.
     Clicking a row selects it: the row highlights with the task-bar

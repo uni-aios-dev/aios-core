@@ -32,6 +32,10 @@
       keyboard (`←/→`, `↑/↓`, `C`/`G`/`W`) control; self-validating CMOS record
       (`gui_settings.rs`, bytes `0x7B..=0x7E`) that survives a reboot on real
       hardware
+- [x] Native kernel wall clock (v2.84.0) — read-only CMOS RTC driver
+      (`rtc.rs`) with BCD/binary, 12/24-hour and update-in-progress handling;
+      the task-bar clock shows real `HH:MM:SS` (uptime fallback) and the Clock
+      window shows the full date, wall time, uptime and tick count
 - [x] Cyrillic framebuffer glyphs and Unicode-aware text helpers — Russian Start,
       taskbar, titles and text fields; ↑/↓/Enter/Esc/Win navigation of Start
 - [x] One-GUI policy — host TUIs no longer spawn `aios-gui`; the legacy

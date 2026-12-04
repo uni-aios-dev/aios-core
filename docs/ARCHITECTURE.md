@@ -2248,7 +2248,7 @@ match on the bound local port and require the reply to come from the connected p
   (`Framebuffer::fill_rect_vgrad`), the tray globe becomes a true circle
   with ring/meridian/equator, and every `dirty_rect` is padded by
   `SHADOW_PAD = 7` so shadow spill repains with its shape. Continuous paths (cursor, drag, live
-  System/Uptime windows) mark only their own rectangles via
+  System/Clock windows) mark only their own rectangles via
   `mark_live_dirty()`. `idle_loop` drives `gui::render()` on its own cadence —
   60 Hz (one tick in ~17 of the 1000 Hz timer since v2.82.0, down from 250 Hz in
   v2.79.0 and 100 Hz in v2.78.2) — plus an immediate repaint after every mouse
@@ -2425,8 +2425,13 @@ match on the bound local port and require the reply to come from the connected p
     `settings_click` maps swatch/toggle rectangles, `settings_key` maps
     arrows (wallpaper left/right, accent up/down) and `C`/`G`/`W`
     (clock/globe/cascade); `draw_taskbar` reserves tray width for the
-    optional `HH:MM:SS` uptime clock and honours `network_globe` in
-    `hit_globe`, while `spawn` honours `cascade_windows`. Every change logs
+    optional `HH:MM:SS` clock and honours `network_globe` in
+    `hit_globe`, while `spawn` honours `cascade_windows`. The tray clock
+    reads the CMOS real-time clock through `rtc.rs` (`rtc::read()` returns a
+    decoded `WallClock`, guarding the update-in-progress window and handling
+    BCD/binary and 12/24-hour modes), formats `HH:MM:SS` and falls back to the
+    tick-based uptime when the RTC does not settle; the Clock window shows the
+    full date, the wall time, the uptime and the tick count. Every change logs
     `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B` and
     writes CMOS; boot logs `[gui] settings loaded from cmos` or
     `[gui] settings defaults (no valid cmos)`.

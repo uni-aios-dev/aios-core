@@ -9,11 +9,14 @@
   retains the bytes in the RTC/CMOS user bank.
 - **Limitation 2:** the kernel window offers seven fixed wallpaper gradients and
   seven accent presets; there is no custom colour picker or image wallpaper.
-- **Limitation 3:** the task-bar clock is uptime (`HH:MM:SS` since boot), not a
-  wall-clock time; the kernel has no RTC read path in the desktop renderer.
+- **Limitation 3:** the task-bar clock reads the CMOS RTC (local time, no time
+  zone), so it shows the firmware's clock and falls back to tick-based uptime
+  only when the RTC never settles. The kernel cannot set the RTC or apply a
+  time-zone offset; the Clock window shows both the wall time and the uptime.
 - **Workaround:** a corrupt or unwanted record boots with defaults; clear CMOS
   (or overwrite `0x7B..=0x7E`) to reset. Out-of-range preset indices are
-  rejected by `unpack`, never indexed.
+  rejected by `unpack`, never indexed. Set the clock in the firmware setup if
+  the RTC time is wrong.
 
 ## NOTE (2026-12-03): desktop settings — no new defects, two known limitations
 

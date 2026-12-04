@@ -1,5 +1,26 @@
 # AIOS Development Log
 
+## Unreleased — kernel wall clock from the CMOS RTC (2026-12-03)
+
+### Added
+- `aios-kernel/src/rtc.rs`: read-only CMOS RTC driver. `read()` returns a
+  decoded `WallClock` (year/month/day/hour/minute/second), guards the
+  update-in-progress window by comparing two consecutive snapshots, handles
+  BCD vs binary and 12- vs 24-hour `Status B` modes, and rejects implausible
+  values. Unit tests cover BCD conversion, binary/BCD decoding and validation.
+
+### Changed
+- `aios-kernel/src/gui.rs`: the task-bar clock now shows real `HH:MM:SS` from
+  the RTC and falls back to tick-based uptime when the RTC does not settle;
+  `tray_clock` is shared by `draw_taskbar`/`hit_taskbar`. The Clock window
+  (renamed from *Uptime*, Start entry and Welcome button now *Clock*) shows the
+  full `YYYY-MM-DD`, wall time, uptime and tick count.
+- `aios-kernel/src/main.rs`: register `mod rtc`.
+
+### Verification
+- `cargo fmt --all`, `cargo build --target x86_64-unknown-none` and
+  `cargo clippy --target x86_64-unknown-none` pass with zero warnings.
+
 ## Unreleased — native kernel desktop settings (2026-12-03)
 
 ### Added
