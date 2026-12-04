@@ -2439,7 +2439,8 @@ match on the bound local port and require the reply to come from the connected p
     shows the full date, the wall time, the uptime and the tick count. Every change logs
     `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B` and
     writes CMOS; boot logs `[gui] settings loaded from cmos` or
-    `[gui] settings defaults (no valid cmos)`.
+    `[gui] settings defaults (no valid cmos)`, then `[rtc] wall clock
+    YYYY-MM-DD HH:MM:SS` or `[rtc] unavailable, clock falls back to uptime`.
     Since v2.47.0 the widget layer is generic and interactive: `Widget::Button`
     is joined by `TextField`, `List`, `Scrollbar` and `Menu`, every variant
     exposing a window-local box through `widget_rect` so `widget_index_at`

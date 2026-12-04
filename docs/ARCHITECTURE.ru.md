@@ -2454,7 +2454,8 @@ AIOS грузится на голом железе без Linux, Windows и ст
     полную дату, настенное время, uptime и счётчик тиков. Каждое изменение
     логирует `[gui] settings wallpaper=N accent=N clock=B globe=B cascade=B`
     и пишет в CMOS; загрузка логирует `[gui] settings loaded from cmos` или
-    `[gui] settings defaults (no valid cmos)`.
+    `[gui] settings defaults (no valid cmos)`, а затем `[rtc] wall clock
+    YYYY-MM-DD HH:MM:SS` или `[rtc] unavailable, clock falls back to uptime`.
     С v2.47.0 слой виджетов стал обобщённым и интерактивным: к `Widget::Button`
     добавились `TextField`, `List`, `Scrollbar` и `Menu`, причём каждый вариант
     отдаёт оконно-локальный бокс через `widget_rect`, поэтому `widget_index_at`

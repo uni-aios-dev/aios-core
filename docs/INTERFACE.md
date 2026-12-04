@@ -1455,6 +1455,8 @@ focused) returns to the console/TUI.
   tick-based uptime only when the RTC does not settle. Readings are cached for
   one second, so the per-frame task-bar repaint stays free of CMOS I/O; failed
   reads are cached too, so an unresponsive RTC retries at most once per second.
+  Boot logs one proof line, `[rtc] wall clock YYYY-MM-DD HH:MM:SS` or
+  `[rtc] unavailable, clock falls back to uptime`.
 - **Close confirmation dialog (v2.38.30)**: closing a window that still
   contains typed text (Esc, the `X` button or `F4`) opens a modal `Confirm`
   dialog centered on the desktop — `Close <label>?`, a

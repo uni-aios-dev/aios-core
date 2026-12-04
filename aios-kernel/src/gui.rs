@@ -2531,6 +2531,20 @@ pub fn enter() {
     }
     // Load the persisted desktop settings once, before the first frame.
     gs::init();
+    // One boot-time proof line for the serial console: whether the RTC answered
+    // and, if so, which wall-clock time the task-bar clock will start from.
+    match crate::rtc::read() {
+        Some(t) => crate::kprintln!(
+            "[rtc] wall clock {:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+            2000 + t.year as u16,
+            t.month,
+            t.day,
+            t.hour,
+            t.minute,
+            t.second
+        ),
+        None => crate::kprintln!("[rtc] unavailable, clock falls back to uptime"),
+    }
     if let Some(fb) = console::framebuffer() {
         ensure_backbuffer(fb);
     }

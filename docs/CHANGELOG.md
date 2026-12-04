@@ -11,7 +11,9 @@
   the cache pack/unpack round-trip. `read()` caches the packed reading for one
   timer second (`TICKS`/`TIMER_HZ`), so the 60 Hz task-bar repaint does not
   issue CMOS port I/O every frame; failed reads are cached the same way, so an
-  unresponsive RTC retries at most once per second.
+  unresponsive RTC retries at most once per second. `gui::enter` logs one boot
+  proof line: `[rtc] wall clock YYYY-MM-DD HH:MM:SS` or `[rtc] unavailable,
+  clock falls back to uptime`.
 
 ### Changed
 - `aios-kernel/src/gui.rs`: the task-bar clock now shows real `HH:MM:SS` from
