@@ -39,6 +39,14 @@
 - `cargo fmt --all`, `cargo build --target x86_64-unknown-none` and
   `cargo clippy --target x86_64-unknown-none` pass with zero warnings.
 
+### Fixed
+- `aios-kernel-run/src/main.rs`: `verify_hybrid_image` probed
+  `head[0x9001..0x9006]` in a `0x9000`-byte buffer, so every freshly built ISO
+  panicked right after `limine bios-install`. The buffer is now `0xA000` bytes;
+  the rebuilt `aios-kernel.iso` (and the USB image) pass the `0x55AA`/`CD001`
+  hybrid checks and boot in QEMU legacy BIOS, logging `[gui] settings defaults
+  (no valid cmos)` and the boot-time `[rtc] wall clock ...` proof line.
+
 ## Unreleased — native kernel desktop settings (2026-12-03)
 
 ### Added

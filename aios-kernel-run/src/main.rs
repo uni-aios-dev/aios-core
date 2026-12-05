@@ -234,7 +234,9 @@ fn verify_hybrid_image(path: &Path) -> std::io::Result<()> {
     use std::io::Read;
 
     let mut file = fs::File::open(path)?;
-    let mut head = [0u8; 0x9000];
+    // Cover every probe below: the last one reads `head[0x9001..0x9006]`, so the
+    // buffer must extend past `0x9006` (the old `0x9000` size panicked here).
+    let mut head = [0u8; 0xA000];
     if file.read_exact(&mut head).is_err() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,

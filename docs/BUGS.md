@@ -1,5 +1,16 @@
 # AIOS Known Bugs & Workarounds
 
+## NOTE (2026-12-05): aios-kernel-run hybrid-image check — fixed
+
+- **Status:** fixed. `verify_hybrid_image` sized its header buffer at `0x9000`
+  bytes but probed `head[0x9001..0x9006]`, so every fresh ISO build panicked
+  right after `limine bios-install` (the ISO itself was already valid). The
+  buffer is now `0xA000` bytes and the rebuilt image passes the
+  `0x55AA`/`CD001` checks.
+- **Workaround:** rebuild with the current tool. An old binary leaves a usable
+  `aios-kernel-run/out/aios-kernel.iso` but skips the USB-image step because
+  the panic happens before `create_usb_image`.
+
 ## NOTE (2026-12-03): native kernel desktop settings — CMOS persistence limits
 
 - **Status:** no new defects; the Settings window applies changes live and the

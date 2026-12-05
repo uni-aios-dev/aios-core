@@ -41,6 +41,15 @@
 - `cargo fmt --all`, `cargo build --target x86_64-unknown-none` и
   `cargo clippy --target x86_64-unknown-none` проходят без предупреждений.
 
+### Исправлено
+- `aios-kernel-run/src/main.rs`: `verify_hybrid_image` читал
+  `head[0x9001..0x9006]` из буфера размером `0x9000` байт, поэтому каждая
+  свежесобранная ISO паниковала сразу после `limine bios-install`. Буфер
+  увеличен до `0xA000` байт; пересобранные `aios-kernel.iso` и USB-образ
+  проходят гибридные проверки `0x55AA`/`CD001` и загружаются в QEMU в режиме
+  legacy BIOS, логируя `[gui] settings defaults (no valid cmos)` и
+  доказательную строку `[rtc] wall clock ...`.
+
 ## Unreleased — настройки рабочего стола в нативном ядре (2026-12-03)
 
 ### Добавлено
